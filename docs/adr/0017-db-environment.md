@@ -1,6 +1,6 @@
 # ADR-0017. 스키마는 Flyway로 만들고, 테스트는 Testcontainers의 MySQL에서 돌린다
 
-`docs/adr/0017-db-environment.md` · 상태: 제안 · 2026-12-17 · 근거: AI 제안
+`docs/adr/0017-db-environment.md` · 상태: 채택 · 2026-12-17 · 근거: AI 제안, 결정 18 · 고침: 2026-12-17 (제안 → 채택)
 
 ## 맥락
 
