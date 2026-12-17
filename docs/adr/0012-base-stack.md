@@ -1,6 +1,6 @@
 # ADR-0012. 기반 스택은 Java, Spring Boot, Spring Data JPA, Gradle, MySQL이다
 
-`docs/adr/0012-base-stack.md` · 상태: 채택 · 2026-12-17 · 근거: 결정 11
+`docs/adr/0012-base-stack.md` · 상태: 채택 · 2026-12-17 · 근거: 결정 11 · 고침: 2026-12-17 (버전 채움)
 
 ## 맥락
 
@@ -11,7 +11,11 @@
 
 - Java, Spring Boot, Spring Data JPA, Gradle, MySQL을 쓴다.
 - 버전은 프로젝트 뼈대를 만들 때(Plan 01 작업 1) 그때의 안정 버전으로 정하고 이 ADR에 적는다.
-- 버전: (뼈대를 만들 때 적는다)
+- 버전 (Plan 01 작업 1에서 채움, 2026-12-17):
+    - Java: 21 (LTS, Temurin)
+    - Spring Boot: 4.2.0
+    - Gradle: 9.9.4 (Kotlin DSL, `build.gradle.kts`)
+    - MySQL: 8.4 (LTS)
 
 ## 결과
 
