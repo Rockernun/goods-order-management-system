@@ -1,6 +1,6 @@
 # Plan 01. 첫 슬라이스: 주문, 결제, 출고 요청
 
-`docs/plan/01-first-slice.md` · 상태: 초안 · 시작: 2026-12-17 · 고침: 2026-12-17 (AI가 고른 곳 1과 4 승인)
+`docs/plan/01-first-slice.md` · 상태: 초안 · 시작: 2026-12-17 · 고침: 2026-12-17 (AI가 고른 곳 1과 4 승인), 2026-12-18 (작업 3과 작업 5의 검증할 내용에 ArchUnit `.allowEmptyShould(true)` 벗기기 문장 추가, 작업 2에서)
 
 ## 이 문서를 읽는 법
 
@@ -40,7 +40,8 @@
   - R10: 결제 완료가 아닌 주문은 출고 요청됨으로 바뀌지 않는다.
   - R11: 결제 금액은 주문할 때의 판매 가격과 주문 수량의 곱이다.
   - R13, R14: 다시 결제하면 결제 시도가 새로 생기고, 거절된 결제 시도는 남는다.
-- 관련: Domain 01
+  - `ArchitectureTest`에서 `that` 절이 `com.rockernun.goodsorder.domain..`인 세 규칙(`@DisplayName`이 `ADR-0007 domain은 application을 모른다`, `ADR-0007 domain은 adapter를 모른다`, `ADR-0007 domain은 Spring을 모른다`)에서 `.allowEmptyShould(true)`를 지운다. domain 패키지에 클래스가 하나 이상 있으므로 더는 필요하지 않다. 지운 뒤 세 규칙이 그대로 초록인지 확인한다.
+- 관련: Domain 01, ADR-0007
 
 ### 4. 영속성 어댑터 [ ]
 
@@ -62,7 +63,8 @@
   - AC-1.8: 판매 할당량 100개에 서로 다른 구매자 200명이 동시에 1개씩 주문한다. 성공 100건, INSUFFICIENT_QUANTITY 100건이다. 한정 판매의 확보 수량은 100이다. 구매자마다 구매 현황의 합은 1 이하다.
   - AC-1.9: 같은 구매자가 동시에 10건 주문한다. 성공 1건, PURCHASE_LIMIT_EXCEEDED 9건이다. 그 구매자의 확보 수량은 1이다.
   - AC-1.11: 주문 저장에 실패하는 테스트용 저장소를 끼운다. 한정 판매와 구매 현황의 확보 수량이 그대로다.
-- 관련: Spec 01 목표 1, R1, R2, R16, ADR-0013, ADR-0014
+  - application 패키지에 첫 클래스가 생기면 `ArchitectureTest`에서 `that` 절이 `com.rockernun.goodsorder.application..`인 규칙(`@DisplayName`이 `ADR-0007 application은 adapter를 모른다`)에서 `.allowEmptyShould(true)`를 지운다. 작업 5보다 일찍 application이 채워지면 그 작업에서 벗긴다. 지운 뒤 이 규칙이 그대로 초록인지 확인한다.
+- 관련: Spec 01 목표 1, R1, R2, R16, ADR-0007, ADR-0013, ADR-0014
 
 ### 6. 결제하기 [ ]
 
