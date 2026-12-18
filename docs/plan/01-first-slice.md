@@ -21,7 +21,7 @@
   - Java와 Spring Boot의 버전을 ADR-0012에 적었다.
 - 관련: ADR-0007, ADR-0012, ADR-0017
 
-### 2. 아키텍처 테스트 [ ]
+### 2. 아키텍처 테스트 [x]
 
 - 만드는 것: ArchUnit 테스트. domain은 application, adapter, Spring을 모른다. application은 adapter를 모른다.
 - 검증할 내용:
