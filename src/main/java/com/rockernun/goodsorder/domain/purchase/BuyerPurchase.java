@@ -10,7 +10,6 @@ import lombok.NoArgsConstructor;
 public class BuyerPurchase {
 
     private Long id;
-    private Long version;
     private Long limitedSaleId;
     private BuyerId buyerId;
     private int pendingQuantity;
