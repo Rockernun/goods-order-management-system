@@ -12,7 +12,6 @@ import java.time.Instant;
 public class LimitedSale {
 
     private Long id;
-    private Long version;
     private Product product;
     private long salePrice;
     private Instant saleStartAt;

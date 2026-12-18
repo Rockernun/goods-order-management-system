@@ -9,7 +9,6 @@ import lombok.NoArgsConstructor;
 public class PaymentAttempt {
 
     private Long id;
-    private Long version;
     private long paymentAmount;
     private PaymentAttemptStatus status;
     private String pgTransactionId;

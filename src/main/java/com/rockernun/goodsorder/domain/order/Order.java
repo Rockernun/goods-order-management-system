@@ -38,20 +38,6 @@ public class Order {
         return Collections.unmodifiableList(paymentAttempts);
     }
 
-    public void markPaid() {
-        if (status != OrderStatus.PENDING_PAYMENT) {
-            throw new OrderStateTransitionException();
-        }
-        this.status = OrderStatus.PAID;
-    }
-
-    public void markOutboundRequested() {
-        if (status != OrderStatus.PAID) {
-            throw new OrderStateTransitionException();
-        }
-        this.status = OrderStatus.OUTBOUND_REQUESTED;
-    }
-
     public PaymentAttempt createPaymentAttempt() {
         if (status != OrderStatus.PENDING_PAYMENT) {
             throw new OrderNotPendingPaymentException();
@@ -65,18 +51,42 @@ public class Order {
         return attempt;
     }
 
+    public void applyPaymentApproval(String pgTransactionId) {
+        PaymentAttempt inProgress = findInProgressAttempt();
+        inProgress.approve(pgTransactionId);
+        markPaid();
+    }
+
+    public void applyPaymentDecline() {
+        PaymentAttempt inProgress = findInProgressAttempt();
+        inProgress.decline();
+        // R9: 주문 상태는 결제 대기에 남는다.
+    }
+
+    public void markOutboundRequested() {
+        if (status != OrderStatus.PAID) {
+            throw new OrderStateTransitionException();
+        }
+        this.status = OrderStatus.OUTBOUND_REQUESTED;
+    }
+
+    private PaymentAttempt findInProgressAttempt() {
+        // R7로 진행 중인 결제 시도는 최대 하나다.
+        return paymentAttempts.stream()
+                .filter(a -> a.getStatus() == PaymentAttemptStatus.REQUESTED)
+                .findFirst()
+                .orElseThrow(NoPaymentAttemptInProgressException::new);
+    }
+
     private boolean hasPaymentInProgress() {
         return paymentAttempts.stream()
                 .anyMatch(a -> a.getStatus() == PaymentAttemptStatus.REQUESTED);
     }
 
-    public void applyPaymentApproval(PaymentAttempt attempt, String pgTransactionId) {
-        attempt.approve(pgTransactionId);
-        markPaid();
-    }
-
-    public void applyPaymentDecline(PaymentAttempt attempt) {
-        attempt.decline();
-        // R9: 주문 상태는 결제 대기에 남는다.
+    private void markPaid() {
+        if (status != OrderStatus.PENDING_PAYMENT) {
+            throw new OrderStateTransitionException();
+        }
+        this.status = OrderStatus.PAID;
     }
 }
