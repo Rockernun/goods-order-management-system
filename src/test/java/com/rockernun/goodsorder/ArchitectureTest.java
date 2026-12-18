@@ -21,7 +21,6 @@ class ArchitectureTest {
                 .that().resideInAPackage("com.rockernun.goodsorder.domain..")
                 .should().dependOnClassesThat()
                 .resideInAPackage("com.rockernun.goodsorder.application..")
-                .allowEmptyShould(true)
                 .check(PRODUCTION_CLASSES);
     }
 
@@ -32,7 +31,6 @@ class ArchitectureTest {
                 .that().resideInAPackage("com.rockernun.goodsorder.domain..")
                 .should().dependOnClassesThat()
                 .resideInAPackage("com.rockernun.goodsorder.adapter..")
-                .allowEmptyShould(true)
                 .check(PRODUCTION_CLASSES);
     }
 
@@ -43,7 +41,6 @@ class ArchitectureTest {
                 .that().resideInAPackage("com.rockernun.goodsorder.domain..")
                 .should().dependOnClassesThat()
                 .resideInAPackage("org.springframework..")
-                .allowEmptyShould(true)
                 .check(PRODUCTION_CLASSES);
     }
 
