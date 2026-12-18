@@ -34,6 +34,7 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
     testImplementation("org.testcontainers:testcontainers-mysql")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+    testImplementation("com.tngtech.archunit:archunit:1.5.1")
 }
 
 tasks.withType<Test> {
