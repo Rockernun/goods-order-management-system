@@ -13,7 +13,7 @@
 
 ## 작업
 
-### 1. 프로젝트 뼈대 [ ]
+### 1. 프로젝트 뼈대 [x]
 
 - 만드는 것: Gradle 프로젝트 하나, domain·application·adapter 패키지(ADR-0007), MySQL을 띄우는 Docker Compose, Flyway의 첫 마이그레이션, Testcontainers의 MySQL로 도는 빈 통합 테스트(ADR-0017).
 - 검증할 내용:
