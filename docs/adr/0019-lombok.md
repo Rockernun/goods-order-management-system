@@ -1,6 +1,6 @@
 # ADR-0019. Lombok을 쓴다
 
-`docs/adr/0019-lombok.md` · 상태: 채택 · 2026-12-18 · 근거: 나, 2026-12-18
+`docs/adr/0019-lombok.md` · 상태: 채택 · 2026-12-18 · 근거: 나, 2026-12-18 · 고침: 2026-12-18 (값 객체의 `@EqualsAndHashCode` 허용)
 
 ## 맥락
 
@@ -12,9 +12,10 @@
 ## 결정
 
 - Lombok을 도입한다. Spring Boot의 의존 관리가 버전을 정한다(별도 버전 핀 없음).
-- 도메인 클래스에 쓸 수 있는 Lombok 애너테이션은 두 개로 제한한다:
+- 도메인 애그리거트(엔티티) 클래스에 쓸 수 있는 Lombok 애너테이션은 두 개로 제한한다:
   - `@Getter` (클래스 레벨): 모든 필드에 public getter를 만든다.
   - `@NoArgsConstructor(access = AccessLevel.PROTECTED)` (클래스 레벨): JPA가 요구하는 `protected` 기본 생성자를 만든다.
+- 값 객체에는 `@EqualsAndHashCode`를 **쓸 수 있다**. 값 객체는 값이 같으면 같아야 하기 때문이다(예: `BuyerId`, `Product`). 엔티티에는 `@EqualsAndHashCode`를 **쓰지 않는다** — 엔티티의 동등성은 식별자로만 짚어야 하고, 식별자 없이 생성된 상태에서의 동등성 비교가 섞이기 쉽다.
 - 공개 생성자와 비즈니스 메서드는 손수 쓴다. 공개 생성자의 검증 로직(R4 같은 것)과 상태 전이 메서드(R5, R6, R7 같은 것)는 Lombok이 대체할 수 없다.
 - 두 애너테이션은 ADR-0018과 충돌하지 않는다. Lombok 애너테이션은 소스 레벨이고, 바이트코드에는 생성된 getter 메서드와 생성자만 남는다. ArchUnit의 ADR-0007 규칙은 바이트코드를 보므로 Lombok 애너테이션 자체를 짚지 않는다.
 - Lombok은 `compileOnly`와 `annotationProcessor` 두 자리에 더한다. 런타임 의존이 아니라 컴파일 시간 애너테이션 처리기다.
