@@ -1,10 +1,12 @@
 package com.rockernun.goodsorder.domain.purchase;
 
 import com.rockernun.goodsorder.domain.shared.BuyerId;
+import jakarta.persistence.Entity;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+@Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class BuyerPurchase {
@@ -20,14 +22,5 @@ public class BuyerPurchase {
         this.buyerId = buyerId;
         this.pendingQuantity = 0;
         this.confirmedQuantity = 0;
-    }
-
-    public void reserve(int quantity) {
-        this.pendingQuantity += quantity;
-    }
-
-    public void confirmPayment(int quantity) {
-        this.pendingQuantity -= quantity;
-        this.confirmedQuantity += quantity;
     }
 }

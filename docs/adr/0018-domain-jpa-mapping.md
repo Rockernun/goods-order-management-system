@@ -1,6 +1,6 @@
 # ADR-0018. 도메인 모델과 JPA 엔티티의 관계
 
-`docs/adr/0018-domain-jpa-mapping.md` · 상태: 채택 · 2026-12-18 · 근거: 나, 2026-12-18 · 고침: 2026-12-18 (제안 → 채택, 결정은 C), 2026-12-18 ("도메인 클래스에 두는 애너테이션은 @Entity 하나"는 JPA 매핑 애너테이션을 뜻한다. Lombok 애너테이션은 ADR-0019를 따른다)
+`docs/adr/0018-domain-jpa-mapping.md` · 상태: 채택 · 2026-12-18 · 근거: 나, 2026-12-18 · 고침: 2026-12-18 (제안 → 채택, 결정은 C), 2026-12-18 ("도메인 클래스에 두는 애너테이션은 @Entity 하나"는 JPA 매핑 애너테이션을 뜻한다. Lombok 애너테이션은 ADR-0019를 따른다), 2026-12-19 (값 객체는 `orm.xml`의 `<embeddable>`로 선언, `@Embeddable` 안 붙임)
 
 ## 맥락
 
@@ -55,6 +55,7 @@
 ## 결정
 
 - C를 고른다. 도메인 클래스가 곧 JPA 엔티티다. 도메인 클래스에 두는 **JPA 매핑 애너테이션**은 `@Entity` 하나다. `@Id`와 `@Version`도 `orm.xml`의 `<id>`, `<version>`으로 매핑한다. 도메인 클래스에는 `id`와 `version` 필드를 JPA 매핑 애너테이션 없이 둔다. `@Column`, 관계, 조인, 테이블 이름 같은 매핑 상세도 모두 `orm.xml`에 둔다. (JPA가 아닌 다른 애너테이션, 예를 들어 Lombok은 ADR-0019를 따른다.)
+- 값 객체는 `orm.xml`의 `<embeddable>` 요소로 선언한다. 도메인 클래스에 `@Embeddable`은 붙이지 않는다(JPA 2.0+와 Hibernate는 `orm.xml`만으로 embeddable 선언을 허용한다). 엔티티 쪽에서는 `<embedded name="xxx"/>`로 매핑한다. 이 결정은 "JPA 매핑 애너테이션은 `@Entity` 하나"의 뜻을 값 객체에도 일관되게 적용한다.
 - splearn 방식은 도메인 클래스에 `@Entity`와 함께 `@NaturalId`도 둔다. `@NaturalId`는 JPA 표준이 아니라 Hibernate의 애너테이션이다. 이 프로젝트에서는 유니크 제약을 Flyway 마이그레이션(작업 4부터 V2 이후)이 지킨다. 도메인 클래스에 `@NaturalId`를 넣지 않는다.
 - 도메인 클래스는 JPA가 요구하는 제약을 지킨다:
   - `protected` 기본 생성자가 있다.

@@ -1,6 +1,7 @@
 package com.rockernun.goodsorder.domain.order;
 
 import com.rockernun.goodsorder.domain.shared.BuyerId;
+import jakarta.persistence.Entity;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -9,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+@Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Order {

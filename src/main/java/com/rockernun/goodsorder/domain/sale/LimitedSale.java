@@ -1,5 +1,6 @@
 package com.rockernun.goodsorder.domain.sale;
 
+import jakarta.persistence.Entity;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -7,6 +8,7 @@ import lombok.NoArgsConstructor;
 import java.time.Clock;
 import java.time.Instant;
 
+@Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class LimitedSale {
@@ -38,14 +40,5 @@ public class LimitedSale {
 
     public int remainingQuantity() {
         return allocatedQuantity - pendingQuantity - confirmedQuantity;
-    }
-
-    public void reserve(int quantity) {
-        this.pendingQuantity += quantity;
-    }
-
-    public void confirmPayment(int quantity) {
-        this.pendingQuantity -= quantity;
-        this.confirmedQuantity += quantity;
     }
 }
