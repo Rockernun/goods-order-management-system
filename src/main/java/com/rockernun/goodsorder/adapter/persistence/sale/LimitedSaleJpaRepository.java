@@ -17,4 +17,14 @@ public interface LimitedSaleJpaRepository extends JpaRepository<LimitedSale, Lon
            "WHERE s.id = :id " +
            "AND s.allocatedQuantity - s.pendingQuantity - s.confirmedQuantity >= :qty")
     int reservePendingQuantity(@Param("id") Long id, @Param("qty") int qty);
+
+    /**
+     * R8 (ADR-0015): 승인 뒤 확보 수량을 판매 확정 수량으로 옮긴다.
+     * 확보 수량이 주문 수량 이상일 때만 바꾼다. 바뀐 행 0은 "확보가 없다"는 뜻.
+     */
+    @Modifying
+    @Query("UPDATE LimitedSale s SET s.pendingQuantity = s.pendingQuantity - :qty, " +
+           "s.confirmedQuantity = s.confirmedQuantity + :qty " +
+           "WHERE s.id = :id AND s.pendingQuantity >= :qty")
+    int confirmPayment(@Param("id") Long id, @Param("qty") int qty);
 }

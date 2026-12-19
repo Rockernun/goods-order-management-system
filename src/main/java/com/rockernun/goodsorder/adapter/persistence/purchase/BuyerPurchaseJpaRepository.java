@@ -24,4 +24,14 @@ public interface BuyerPurchaseJpaRepository extends JpaRepository<BuyerPurchase,
            "AND bp.pendingQuantity + bp.confirmedQuantity + :qty <= " +
            "    (SELECT ls.purchaseLimit FROM LimitedSale ls WHERE ls.id = bp.limitedSaleId)")
     int reservePendingQuantity(@Param("id") Long id, @Param("qty") int qty);
+
+    /**
+     * R8 (ADR-0015): 승인 뒤 확보 수량을 판매 확정 수량으로 옮긴다.
+     * 확보 수량이 주문 수량 이상일 때만 바꾼다. 바뀐 행 0은 "확보가 없다"는 뜻.
+     */
+    @Modifying
+    @Query("UPDATE BuyerPurchase bp SET bp.pendingQuantity = bp.pendingQuantity - :qty, " +
+           "bp.confirmedQuantity = bp.confirmedQuantity + :qty " +
+           "WHERE bp.id = :id AND bp.pendingQuantity >= :qty")
+    int confirmPayment(@Param("id") Long id, @Param("qty") int qty);
 }
