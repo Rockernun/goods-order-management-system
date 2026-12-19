@@ -39,13 +39,4 @@ public class LimitedSale {
     public int remainingQuantity() {
         return allocatedQuantity - pendingQuantity - confirmedQuantity;
     }
-
-    public void reserve(int quantity) {
-        this.pendingQuantity += quantity;
-    }
-
-    public void confirmPayment(int quantity) {
-        this.pendingQuantity -= quantity;
-        this.confirmedQuantity += quantity;
-    }
 }
