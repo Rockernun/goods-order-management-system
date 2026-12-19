@@ -93,6 +93,37 @@ class BuyerPurchaseJpaRepositoryTest extends PersistenceAdapterTest {
     }
 
     @Test
+    @DisplayName("R8 confirmPayment는 구매 현황의 확보 수량을 판매 확정 수량으로 옮긴다")
+    void confirmPaymentMovesPendingToConfirmed() {
+        LimitedSale sale = saveSale(1);
+
+        BuyerPurchase purchase = savePurchase(sale.getId(), "buyer-1");
+
+        repository.reservePendingQuantity(purchase.getId(), 1);
+
+        int updated = repository.confirmPayment(purchase.getId(), 1);
+
+        assertThat(updated).isEqualTo(1);
+
+        BuyerPurchase reloaded = reload(purchase.getId());
+
+        assertThat(reloaded.getPendingQuantity()).isZero();
+        assertThat(reloaded.getConfirmedQuantity()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("R8 확보 수량이 주문 수량보다 적으면 confirmPayment가 바꾼 행이 0이다")
+    void confirmPaymentRefusesWhenPendingTooSmall() {
+        LimitedSale sale = saveSale(1);
+
+        BuyerPurchase purchase = savePurchase(sale.getId(), "buyer-1");
+
+        int updated = repository.confirmPayment(purchase.getId(), 1);
+
+        assertThat(updated).isZero();
+    }
+
+    @Test
     @DisplayName("R2 같은 (한정 판매, 구매자)로 행을 두 번 넣으면 유니크 제약으로 실패한다")
     void uniqueConstraintBlocksDuplicateBuyerPurchase() {
         LimitedSale sale = saveSale(1);
