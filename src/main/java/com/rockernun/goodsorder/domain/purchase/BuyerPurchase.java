@@ -1,10 +1,12 @@
 package com.rockernun.goodsorder.domain.purchase;
 
 import com.rockernun.goodsorder.domain.shared.BuyerId;
+import jakarta.persistence.Entity;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+@Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class BuyerPurchase {
