@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm"
+                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                 xsi:schemaLocation="https://jakarta.ee/xml/ns/persistence/orm https://jakarta.ee/xml/ns/persistence/orm/orm_3_1.xsd"
+                 version="3.1">
+
+    <persistence-unit-metadata>
+        <persistence-unit-defaults>
+            <access>FIELD</access>
+        </persistence-unit-defaults>
+    </persistence-unit-metadata>
+
+    <embeddable class="com.rockernun.goodsorder.domain.sale.Product">
+        <attributes>
+            <basic name="sku" optional="false"/>
+            <basic name="name" optional="false"/>
+        </attributes>
+    </embeddable>
+
+    <embeddable class="com.rockernun.goodsorder.domain.shared.BuyerId">
+        <attributes>
+            <basic name="value" optional="false"/>
+        </attributes>
+    </embeddable>
+
+    <entity class="com.rockernun.goodsorder.domain.sale.LimitedSale">
+        <table name="limited_sale"/>
+        <attributes>
+            <id name="id">
+                <generated-value strategy="IDENTITY"/>
+            </id>
+            <basic name="salePrice" optional="false"/>
+            <basic name="saleStartAt" optional="false"/>
+            <basic name="allocatedQuantity" optional="false"/>
+            <basic name="pendingQuantity" optional="false">
+                <column name="pending_quantity" updatable="false"/>
+            </basic>
+            <basic name="confirmedQuantity" optional="false">
+                <column name="confirmed_quantity" updatable="false"/>
+            </basic>
+            <basic name="purchaseLimit" optional="false"/>
+            <embedded name="product">
+                <attribute-override name="sku">
+                    <column name="product_sku"/>
+                </attribute-override>
+                <attribute-override name="name">
+                    <column name="product_name"/>
+                </attribute-override>
+            </embedded>
+        </attributes>
+    </entity>
+
+    <entity class="com.rockernun.goodsorder.domain.purchase.BuyerPurchase">
+        <table name="buyer_purchase"/>
+        <attributes>
+            <id name="id">
+                <generated-value strategy="IDENTITY"/>
+            </id>
+            <basic name="limitedSaleId" optional="false"/>
+            <basic name="pendingQuantity" optional="false">
+                <column name="pending_quantity" updatable="false"/>
+            </basic>
+            <basic name="confirmedQuantity" optional="false">
+                <column name="confirmed_quantity" updatable="false"/>
+            </basic>
+            <embedded name="buyerId">
+                <attribute-override name="value">
+                    <column name="buyer_id"/>
+                </attribute-override>
+            </embedded>
+        </attributes>
+    </entity>
+
+    <entity class="com.rockernun.goodsorder.domain.order.Order">
+        <table name="orders"/>
+        <attributes>
+            <id name="id">
+                <generated-value strategy="IDENTITY"/>
+            </id>
+            <version name="version"/>
+            <basic name="limitedSaleId" optional="false"/>
+            <basic name="orderQuantity" optional="false"/>
+            <basic name="salePriceAtOrder" optional="false"/>
+            <basic name="status" optional="false">
+                <enumerated>STRING</enumerated>
+            </basic>
+            <embedded name="buyerId">
+                <attribute-override name="value">
+                    <column name="buyer_id"/>
+                </attribute-override>
+            </embedded>
+            <one-to-many name="paymentAttempts"
+                         target-entity="com.rockernun.goodsorder.domain.order.PaymentAttempt"
+                         fetch="LAZY">
+                <join-column name="order_id" nullable="false" updatable="false"/>
+                <cascade>
+                    <cascade-all/>
+                </cascade>
+            </one-to-many>
+        </attributes>
+    </entity>
+
+    <entity class="com.rockernun.goodsorder.domain.order.PaymentAttempt">
+        <table name="payment_attempt"/>
+        <attributes>
+            <id name="id">
+                <generated-value strategy="IDENTITY"/>
+            </id>
+            <basic name="paymentAmount" optional="false"/>
+            <basic name="status" optional="false">
+                <enumerated>STRING</enumerated>
+            </basic>
+            <basic name="pgTransactionId" optional="true"/>
+        </attributes>
+    </entity>
+
+</entity-mappings>
