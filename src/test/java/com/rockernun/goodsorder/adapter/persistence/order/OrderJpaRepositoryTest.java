@@ -11,8 +11,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import jakarta.persistence.OptimisticLockException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
@@ -30,6 +32,9 @@ class OrderJpaRepositoryTest extends PersistenceAdapterTest {
 
     @Autowired
     TransactionTemplate tx;
+
+    @Autowired
+    PlatformTransactionManager transactionManager;
 
     @Autowired
     EntityManager em;
@@ -127,33 +132,39 @@ class OrderJpaRepositoryTest extends PersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("R7 같은 주문을 두 트랜잭션이 고치면 늦은 쪽이 낙관적 락 충돌로 실패한다")
-    void optimisticLockConflict() {
+    @DisplayName("R7 ADR-0015 운영 경로: 바깥 트랜잭션이 Order를 쥔 사이 REQUIRES_NEW가 먼저 커밋하면 바깥은 낙관적 락 충돌로 실패하고 결제 시도는 하나만 남는다")
+    void optimisticLockConflictOperationalPath() {
         Long saleId = saveSale();
         Long orderId = saveOrder(saleId);
 
-        // 두 트랜잭션에서 같은 주문을 각각 로드(두 번째는 version을 아직 모름)
-        Order first = tx.execute(s -> orderRepository.findById(orderId).orElseThrow());
-        Order second = tx.execute(s -> orderRepository.findById(orderId).orElseThrow());
+        TransactionTemplate innerTx = new TransactionTemplate(transactionManager);
+        innerTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
-        assertThat(first.getVersion()).isEqualTo(second.getVersion());
+        assertThatThrownBy(() -> tx.execute(status -> {
+            Order outer = orderRepository.findById(orderId).orElseThrow();
 
-        // 첫 번째 트랜잭션이 먼저 커밋 (version 올라감)
-        tx.execute(s -> {
-            Order managed = em.merge(first);
+            // 다른 트랜잭션(REQUIRES_NEW)이 같은 Order에 결제 시도를 더하고 먼저 커밋 (version 올림)
+            innerTx.execute(innerStatus -> {
+                Order inner = orderRepository.findById(orderId).orElseThrow();
 
-            managed.createPaymentAttempt();
+                inner.createPaymentAttempt();
+
+                orderRepository.saveAndFlush(inner);
+                return null;
+            });
+
+            // 바깥도 결제 시도를 더하고 커밋 시도 → 낡은 version으로 UPDATE → 충돌
+            outer.createPaymentAttempt();
+
+            orderRepository.saveAndFlush(outer);
 
             return null;
-        });
+        })).isInstanceOf(ObjectOptimisticLockingFailureException.class);
 
-        // 두 번째 트랜잭션이 낡은 version으로 저장 시도 → 충돌
-        assertThatThrownBy(() -> tx.execute(s -> {
-            Order managed = em.merge(second);
+        // ADR-0015 결과 절: R7이 그 주문의 새 결제를 막으므로 이중 결제는 생기지 않는다.
+        // 바깥 트랜잭션이 롤백돼 결제 시도는 inner가 만든 하나만 남는다.
+        Order reloaded = tx.execute(s -> orderRepository.findById(orderId).orElseThrow());
 
-            managed.createPaymentAttempt();
-
-            return null;
-        })).isInstanceOf(OptimisticLockException.class);
+        assertThat(reloaded.getPaymentAttempts()).hasSize(1);
     }
 }
