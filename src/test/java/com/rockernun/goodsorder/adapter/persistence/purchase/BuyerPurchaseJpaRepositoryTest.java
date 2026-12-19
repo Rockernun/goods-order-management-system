@@ -71,7 +71,7 @@ class BuyerPurchaseJpaRepositoryTest extends PersistenceAdapterTest {
 
         BuyerPurchase purchase = savePurchase(sale.getId(), "buyer-1");
 
-        int updated = repository.reservePendingQuantity(purchase.getId(), 1);
+        int updated = repository.reservePendingQuantity(purchase.getId(), 1, sale.getPurchaseLimit());
 
         assertThat(updated).isEqualTo(1);
         assertThat(reload(purchase.getId()).getPendingQuantity()).isEqualTo(1);
@@ -84,9 +84,9 @@ class BuyerPurchaseJpaRepositoryTest extends PersistenceAdapterTest {
 
         BuyerPurchase purchase = savePurchase(sale.getId(), "buyer-1");
 
-        repository.reservePendingQuantity(purchase.getId(), 1);  // pending = 1 (한도 다 씀)
+        repository.reservePendingQuantity(purchase.getId(), 1, sale.getPurchaseLimit());  // pending = 1 (한도 다 씀)
 
-        int updated = repository.reservePendingQuantity(purchase.getId(), 1);
+        int updated = repository.reservePendingQuantity(purchase.getId(), 1, sale.getPurchaseLimit());
 
         assertThat(updated).isZero();
         assertThat(reload(purchase.getId()).getPendingQuantity()).isEqualTo(1);
@@ -99,7 +99,7 @@ class BuyerPurchaseJpaRepositoryTest extends PersistenceAdapterTest {
 
         BuyerPurchase purchase = savePurchase(sale.getId(), "buyer-1");
 
-        repository.reservePendingQuantity(purchase.getId(), 1);
+        repository.reservePendingQuantity(purchase.getId(), 1, sale.getPurchaseLimit());
 
         int updated = repository.confirmPayment(purchase.getId(), 1);
 
