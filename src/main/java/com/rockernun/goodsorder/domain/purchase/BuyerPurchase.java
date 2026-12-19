@@ -21,13 +21,4 @@ public class BuyerPurchase {
         this.pendingQuantity = 0;
         this.confirmedQuantity = 0;
     }
-
-    public void reserve(int quantity) {
-        this.pendingQuantity += quantity;
-    }
-
-    public void confirmPayment(int quantity) {
-        this.pendingQuantity -= quantity;
-        this.confirmedQuantity += quantity;
-    }
 }

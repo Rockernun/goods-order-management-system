@@ -8,7 +8,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -55,21 +54,6 @@ class LimitedSaleTest {
         }
     }
 
-    @Nested
-    class R8_결제_승인_뒤_수량_이동 {
-
-        @Test
-        @DisplayName("R8 승인 뒤 한정 판매의 확보 수량이 판매 확정 수량으로 옮겨진다")
-        void movesPendingToConfirmed() {
-            LimitedSale sale = newSale();
-
-            sale.reserve(1);
-
-            sale.confirmPayment(1);
-
-            assertThat(sale.getPendingQuantity()).isZero();
-
-            assertThat(sale.getConfirmedQuantity()).isEqualTo(1);
-        }
-    }
+    // R8(확보 → 판매 확정 수량 이동)은 어댑터 UPDATE에서 짚는다(Domain 01 R8, Plan 01 작업 4).
+    // 도메인의 reserve·confirmPayment 메서드는 제거됐다.
 }
