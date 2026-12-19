@@ -36,9 +36,13 @@ class OrderJpaRepositoryTest extends PersistenceAdapterTest {
 
     @AfterEach
     void cleanup() {
+        // payment_attempt → orders → limited_sale 순서로 지운다 (FK 제약을 거스르지 않도록).
+        // 시드 데이터(limited_sale.id = 1)는 건드리지 않는다.
         tx.execute(s -> {
-            orderRepository.deleteAllInBatch();
-            saleRepository.deleteAllInBatch();
+            em.createNativeQuery("DELETE FROM payment_attempt").executeUpdate();
+            em.createNativeQuery("DELETE FROM orders").executeUpdate();
+            em.createNativeQuery("DELETE FROM limited_sale WHERE id != 1").executeUpdate();
+
             return null;
         });
     }
@@ -66,6 +70,30 @@ class OrderJpaRepositoryTest extends PersistenceAdapterTest {
 
             return order.getId();
         });
+    }
+
+    @Test
+    @DisplayName("R14 결제 시도가 있는 주문은 지울 수 없다 (FK가 막는다)")
+    void cannotDeleteOrderWithPaymentAttempts() {
+        Long saleId = saveSale();
+
+        Long orderId = tx.execute(s -> {
+            Order order = new Order(new BuyerId("buyer-1"), saleId, 1, 30_000L);
+
+            order.createPaymentAttempt();
+
+            orderRepository.save(order);
+
+            return order.getId();
+        });
+
+        assertThatThrownBy(() -> tx.execute(s -> {
+            orderRepository.deleteById(orderId);
+
+            orderRepository.flush();
+
+            return null;
+        })).isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

@@ -53,7 +53,7 @@ CREATE TABLE payment_attempt (
     status             VARCHAR(32)  NOT NULL,
     pg_transaction_id  VARCHAR(100) NULL,
     PRIMARY KEY (id),
-    CONSTRAINT fk_payment_attempt_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE,
+    CONSTRAINT fk_payment_attempt_order FOREIGN KEY (order_id) REFERENCES orders (id),
     CONSTRAINT uq_payment_attempt_pg_transaction_id UNIQUE (pg_transaction_id)
 ) ENGINE = InnoDB;
 
