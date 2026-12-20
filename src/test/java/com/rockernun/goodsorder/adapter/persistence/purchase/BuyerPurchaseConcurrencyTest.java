@@ -142,7 +142,8 @@ class BuyerPurchaseConcurrencyTest extends PersistenceAdapterTest {
 
         executor.shutdown();
 
-        executor.awaitTermination(15, TimeUnit.SECONDS);
+        boolean terminated = executor.awaitTermination(15, TimeUnit.SECONDS);
+        assertThat(terminated).as("두 스레드가 15초 안에 끝나지 않았다 — 데드락 또는 잠금 대기 중").isTrue();
 
         assertThat(errorA.get()).as("트랜잭션 A 실패").isNull();
         assertThat(errorB.get()).as("트랜잭션 B 실패").isNull();

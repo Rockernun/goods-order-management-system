@@ -91,11 +91,12 @@
             </embedded>
             <one-to-many name="paymentAttempts"
                          target-entity="com.rockernun.goodsorder.domain.order.PaymentAttempt"
-                         fetch="EAGER">
+                         fetch="LAZY">
                 <order-by>id</order-by>
                 <join-column name="order_id" nullable="false" updatable="false"/>
                 <cascade>
                     <cascade-persist/>
+                    <cascade-merge/>
                 </cascade>
             </one-to-many>
         </attributes>

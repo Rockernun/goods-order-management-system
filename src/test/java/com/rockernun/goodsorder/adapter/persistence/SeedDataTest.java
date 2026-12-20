@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Transactional
@@ -27,5 +29,8 @@ class SeedDataTest extends PersistenceAdapterTest {
         assertThat(seed.getConfirmedQuantity()).isZero();
         assertThat(seed.getProduct().getSku()).isEqualTo("SKU-001");
         assertThat(seed.getProduct().getName()).isEqualTo("Limited Goods");
+        // V3의 '2020-01-01 00:00:00.000000'을 UTC로 저장했는지 확인(Domain 01: saleStartAt은 UTC로 저장).
+        // RoundTripTest는 같은 변환을 왕복하므로 UTC 저장 여부를 못 본다. 이 단언이 V3의 리터럴을 짚는다.
+        assertThat(seed.getSaleStartAt()).isEqualTo(Instant.parse("2020-01-01T00:00:00Z"));
     }
 }

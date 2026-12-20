@@ -12,11 +12,12 @@ public class PaymentAttempt {
 
     private Long id;
     private long paymentAmount;
-    private PaymentAttemptStatus status = PaymentAttemptStatus.REQUESTED;
+    private PaymentAttemptStatus status;
     private String pgTransactionId;
 
     PaymentAttempt(long paymentAmount) {
         this.paymentAmount = paymentAmount;
+        this.status = PaymentAttemptStatus.REQUESTED;
     }
 
     void approve(String pgTransactionId) {
