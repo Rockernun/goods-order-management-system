@@ -43,7 +43,7 @@
   - `ArchitectureTest`에서 `that` 절이 `com.rockernun.goodsorder.domain..`인 세 규칙(`@DisplayName`이 `ADR-0007 domain은 application을 모른다`, `ADR-0007 domain은 adapter를 모른다`, `ADR-0007 domain은 Spring을 모른다`)에서 `.allowEmptyShould(true)`를 지운다. domain 패키지에 클래스가 하나 이상 있으므로 더는 필요하지 않다. 지운 뒤 세 규칙이 그대로 초록인지 확인한다.
 - 관련: Domain 01, ADR-0007
 
-### 4. 영속성 어댑터 [ ]
+### 4. 영속성 어댑터 [x]
 
 - 만드는 것: Flyway 스키마(V2부터 새 마이그레이션으로 쓴다. 이미 적용된 V1은 고치지 않는다), 한정 판매의 시작 데이터, 도메인 클래스의 `@Entity`와 `orm.xml` 매핑(ADR-0018), 저장소, 판매 할당량과 구매 현황의 조건부 UPDATE, 주문의 낙관적 락, PG 거래 ID의 유니크 제약. `Order`의 테이블 이름은 SQL 예약어 `ORDER`를 피해 `orders`로 둔다. 한정 판매와 구매 현황의 수량(확보 수량, 판매 확정 수량)은 어댑터의 UPDATE 문으로만 바꾼다(ADR-0003, ADR-0013, R8). `orm.xml`에서 수량 컬럼은 `updatable="false"`로 매핑해 JPA의 변경 감지가 덮어쓰지 못하게 한다. 도메인의 `reserve`와 `confirmPayment` 메서드는 **제거한다**. 수량 접근은 getter만 남긴다. 값 객체(`Product`, `BuyerId`)는 `orm.xml`의 `<embeddable>`로 매핑한다. 도메인 클래스에 `@Embeddable`은 붙이지 않는다(ADR-0018).
 - 검증할 내용(Testcontainers의 MySQL):
