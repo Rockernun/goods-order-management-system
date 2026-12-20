@@ -107,27 +107,30 @@ class RoundTripTest extends PersistenceAdapterTest {
             return order.getId();
         });
 
-        Order reloaded = tx.execute(s -> {
+        // 단언은 트랜잭션 안에서 — paymentAttempts가 LAZY 컬렉션이라 세션 밖에서 터치하면 LazyInit.
+        tx.execute(s -> {
             em.clear();
 
-            return orderRepository.findById(id).orElseThrow();
+            Order reloaded = orderRepository.findById(id).orElseThrow();
+
+            assertThat(reloaded.getBuyerId()).isEqualTo(new BuyerId("buyer-x"));
+            assertThat(reloaded.getLimitedSaleId()).isEqualTo(saleId);
+            assertThat(reloaded.getOrderQuantity()).isEqualTo(2);
+            assertThat(reloaded.getSalePriceAtOrder()).isEqualTo(30_000L);
+            assertThat(reloaded.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
+            assertThat(reloaded.getVersion()).isNotNull();
+
+            List<PaymentAttempt> attempts = reloaded.getPaymentAttempts();
+
+            assertThat(attempts).hasSize(1);
+
+            PaymentAttempt attempt = attempts.getFirst();
+
+            assertThat(attempt.getPaymentAmount()).isEqualTo(60_000L);  // 2 × 30_000
+            assertThat(attempt.getStatus()).isEqualTo(PaymentAttemptStatus.REQUESTED);
+            assertThat(attempt.getPgTransactionId()).isNull();
+
+            return null;
         });
-
-        assertThat(reloaded.getBuyerId()).isEqualTo(new BuyerId("buyer-x"));
-        assertThat(reloaded.getLimitedSaleId()).isEqualTo(saleId);
-        assertThat(reloaded.getOrderQuantity()).isEqualTo(2);
-        assertThat(reloaded.getSalePriceAtOrder()).isEqualTo(30_000L);
-        assertThat(reloaded.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT);
-        assertThat(reloaded.getVersion()).isNotNull();
-
-        List<PaymentAttempt> attempts = reloaded.getPaymentAttempts();
-
-        assertThat(attempts).hasSize(1);
-
-        PaymentAttempt attempt = attempts.getFirst();
-
-        assertThat(attempt.getPaymentAmount()).isEqualTo(60_000L);  // 2 × 30_000
-        assertThat(attempt.getStatus()).isEqualTo(PaymentAttemptStatus.REQUESTED);
-        assertThat(attempt.getPgTransactionId()).isNull();
     }
 }

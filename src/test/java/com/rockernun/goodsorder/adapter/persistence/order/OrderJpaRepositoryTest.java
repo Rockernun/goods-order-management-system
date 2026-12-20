@@ -3,6 +3,8 @@ package com.rockernun.goodsorder.adapter.persistence.order;
 import com.rockernun.goodsorder.adapter.persistence.PersistenceAdapterTest;
 import com.rockernun.goodsorder.adapter.persistence.sale.LimitedSaleJpaRepository;
 import com.rockernun.goodsorder.domain.order.Order;
+import com.rockernun.goodsorder.domain.order.PaymentAttempt;
+import com.rockernun.goodsorder.domain.order.PaymentAttemptStatus;
 import com.rockernun.goodsorder.domain.sale.LimitedSale;
 import com.rockernun.goodsorder.domain.sale.Product;
 import com.rockernun.goodsorder.domain.shared.BuyerId;
@@ -75,6 +77,43 @@ class OrderJpaRepositoryTest extends PersistenceAdapterTest {
 
             return order.getId();
         });
+    }
+
+    @Test
+    @DisplayName("R11 이미 저장된 주문에 결제 시도를 더해 saveAndFlush하면 paymentAmount와 status가 그대로 저장된다 (merge cascade)")
+    void addsPaymentAttemptAndPersistsItsFields() {
+        Long saleId = saveSale();
+
+        Long orderId = saveOrder(saleId);  // 결제 시도 없이 저장 (version = 0)
+
+        tx.execute(s -> {
+            Order order = orderRepository.findById(orderId).orElseThrow();
+
+            order.createPaymentAttempt();
+
+            orderRepository.saveAndFlush(order);
+
+            return null;
+        });
+
+        long amount = tx.execute(s -> {
+            em.clear();
+
+            Order reloaded = orderRepository.findById(orderId).orElseThrow();
+
+            return reloaded.getPaymentAttempts().getFirst().getPaymentAmount();
+        });
+
+        PaymentAttemptStatus status = tx.execute(s -> {
+            em.clear();
+
+            Order reloaded = orderRepository.findById(orderId).orElseThrow();
+
+            return reloaded.getPaymentAttempts().getFirst().getStatus();
+        });
+
+        assertThat(amount).isEqualTo(30_000L);
+        assertThat(status).isEqualTo(PaymentAttemptStatus.REQUESTED);
     }
 
     @Test
@@ -163,8 +202,14 @@ class OrderJpaRepositoryTest extends PersistenceAdapterTest {
 
         // ADR-0015 결과 절: R7이 그 주문의 새 결제를 막으므로 이중 결제는 생기지 않는다.
         // 바깥 트랜잭션이 롤백돼 결제 시도는 inner가 만든 하나만 남는다.
-        Order reloaded = tx.execute(s -> orderRepository.findById(orderId).orElseThrow());
+        int count = tx.execute(s -> orderRepository.findById(orderId).orElseThrow().getPaymentAttempts().size());
 
-        assertThat(reloaded.getPaymentAttempts()).hasSize(1);
+        long amount = tx.execute(s -> orderRepository.findById(orderId).orElseThrow().getPaymentAttempts().getFirst().getPaymentAmount());
+
+        PaymentAttemptStatus status = tx.execute(s -> orderRepository.findById(orderId).orElseThrow().getPaymentAttempts().getFirst().getStatus());
+
+        assertThat(count).isEqualTo(1);
+        assertThat(amount).isEqualTo(30_000L);
+        assertThat(status).isEqualTo(PaymentAttemptStatus.REQUESTED);
     }
 }
