@@ -1,6 +1,6 @@
 # ADR-0018. 도메인 모델과 JPA 엔티티의 관계
 
-`docs/adr/0018-domain-jpa-mapping.md` · 상태: 채택 · 2026-12-18 · 근거: 나, 2026-12-18 · 고침: 2026-12-18 (제안 → 채택, 결정은 C), 2026-12-18 ("도메인 클래스에 두는 애너테이션은 @Entity 하나"는 JPA 매핑 애너테이션을 뜻한다. Lombok 애너테이션은 ADR-0019를 따른다), 2026-12-19 (값 객체는 `orm.xml`의 `<embeddable>`로 선언, `@Embeddable` 안 붙임)
+`docs/adr/0018-domain-jpa-mapping.md` · 상태: 채택 · 2026-12-18 · 근거: 나, 2026-12-18 · 고침: 2026-12-18 (제안 → 채택, 결정은 C), 2026-12-18 ("도메인 클래스에 두는 애너테이션은 @Entity 하나"는 JPA 매핑 애너테이션을 뜻한다. Lombok 애너테이션은 ADR-0019를 따른다), 2026-12-19 (값 객체는 `orm.xml`의 `<embeddable>`로 선언, `@Embeddable` 안 붙임), 2026-12-20 (결과 절에 "도메인 필드 initializer를 두지 않는다" 원칙 추가, 리뷰 round 2 교훈)
 
 ## 맥락
 
@@ -70,6 +70,7 @@
 - Plan 01 작업 3의 "만드는 것"에 "도메인 클래스는 JPA 제약(`protected` 기본 생성자, `final` 금지)을 지킨다(ADR-0018)" 문장을 더한다. 작업 4의 "만드는 것"에 "도메인 클래스의 `@Entity`와 `orm.xml` 매핑" 문장을 더한다.
 - ADR-0007의 결과 중 "도메인 모델과 JPA 엔티티 사이의 변환 코드가 생긴다. WMS에서 이미 치러 본 비용이다" 줄은 이 ADR이 대체한다. ADR-0007의 고침 기록에 이 사실을 적는다.
 - 킥오프의 결정 표에 결정 21을 더한다: "도메인 모델이 곧 JPA 엔티티이고, 매핑 상세는 `orm.xml`에 둔다(ADR-0018)."
+- 도메인 클래스의 필드에 initializer를 두지 않는다. 기본값은 공개 생성자에서만 세팅한다. 이유: Spring Data의 `save()`가 이미 저장된 엔티티에 대해 `merge()`를 쓰고, 자식 연관에 `cascade-merge`가 빠져 있으면 Hibernate가 자식을 Lombok의 `@NoArgsConstructor`가 만든 **빈 복제본**으로 persist한다. 그 복제본의 필드는 기본값(primitive는 0, 참조는 null)인데, **initializer가 있는 필드만** 그 자리에서 값이 덮인다. 결과: 어떤 필드는 "값이 있어 보이는" 상태로, 어떤 필드는 Java 기본값으로 저장되어 조용히 불변식이 깨진다. 실제 자리에서 겪은 적이 있다 — `PaymentAttempt.status = REQUESTED` initializer가 NOT NULL violation을 가렸지만 `paymentAmount`는 `long`의 기본값 0으로 저장되어 R11을 침해했다(리뷰 피드백 round 2, 일지 2026-12-19 스텝 6). 대책: initializer를 쓰지 않고, cascade-merge가 설정되어 있는지 orm.xml에서 짚는다. 새 도메인 클래스를 더할 때도 같은 원칙을 적용한다.
 
 ## 버린 대안
 
