@@ -89,6 +89,21 @@
                     <column name="buyer_id"/>
                 </attribute-override>
             </embedded>
+            <!--
+              paymentAttempts의 cascade: persist와 merge만 둔다.
+                * persist: 새 Order에 결제 시도가 함께 저장될 때(작업 6 결제하기의 1단계).
+                * merge  : 이미 저장된 Order를 읽어 결제 시도를 더해 저장할 때. Spring Data의 save()가
+                           managed 엔티티에 대해 merge를 쓰고, merge가 자식에 cascade되지 않으면
+                           Hibernate가 PaymentAttempt를 기본 생성자로 만든 빈 객체로 바꿔 끼운다
+                           (status는 null, paymentAmount는 0으로 저장되어 R11 위반).
+                           리뷰 피드백 round 2에서 짚힌 자리다.
+                * remove : R14를 지키기 위해 뺀다. 결제 시도는 지우지 않는다. V2 스키마의
+                           fk_payment_attempt_order에도 ON DELETE CASCADE를 걸지 않는다 —
+                           두 자리(JPA cascade + DB FK)가 함께 R14를 지킨다. 한쪽만 되돌리면
+                           R14가 조용히 깨지므로 두 파일을 함께 본다.
+                * refresh, detach: 응용에서 em.refresh / em.detach를 쓰는 자리가 없다. 쓰기
+                           시작하면 이 cascade 범위도 다시 본다.
+            -->
             <one-to-many name="paymentAttempts"
                          target-entity="com.rockernun.goodsorder.domain.order.PaymentAttempt"
                          fetch="LAZY">
