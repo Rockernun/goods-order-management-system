@@ -1,6 +1,6 @@
 # ADR-0021. 구매 현황의 행 생성과 확보 수량 증가는 두 트랜잭션으로 나눈다
 
-`docs/adr/0021-upsert-for-buyer-purchase.md` · 상태: 채택 · 2026-12-24 · 근거: 나, 2026-12-24 승인 · 고침: 2026-12-24 (PR #6 리뷰 반영 — UPSERT 하나에서 1-A의 두 트랜잭션으로), 2026-12-24 (PR #6 2차 리뷰 반영 — 데드락 원리 정정, useAffectedRows "두지 않는다", "Testcontainers 우연히 case-sensitive" 제거, Propagation.NEVER 가드, 두 분기·동시 커넥션·대가 문구)
+`docs/adr/0021-upsert-for-buyer-purchase.md` · 상태: 채택 · 2026-12-24 · 근거: 나, 2026-12-24 승인 · 고침: 2026-12-24 (PR #6 리뷰 반영 — UPSERT 하나에서 1-A의 두 트랜잭션으로), 2026-12-24 (PR #6 2차 리뷰 반영 — 데드락 원리 정정, useAffectedRows "두지 않는다", "Testcontainers 우연히 case-sensitive" 제거, Propagation.NEVER 가드, 두 분기·동시 커넥션·대가 문구), 2026-12-24 (PR #6 3차 리뷰 반영 — REQUIRES_NEW 풀 크기 문구 `Tn+1(200 스레드에서 201)보다 작을 때(기본 10)`)
 
 ## 맥락
 
