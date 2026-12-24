@@ -199,6 +199,50 @@ class PlaceOrderAcceptanceTest extends PersistenceAdapterTest {
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_QUANTITY"));
         }
+
+        @Test
+        @DisplayName("AC-1.3 주문 수량 1.5(실수)는 400 INVALID_QUANTITY — Jackson이 정수로 자르지 않는다")
+        void floatIsRejected() throws Exception {
+            mockMvc.perform(post("/orders")
+                            .header("X-Buyer-Id", "buyer-float")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"quantity\":1.5}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_QUANTITY"));
+        }
+
+        @Test
+        @DisplayName("AC-1.3 주문 수량이 null이면 400 INVALID_QUANTITY (code도 매핑된다)")
+        void nullIsRejected() throws Exception {
+            mockMvc.perform(post("/orders")
+                            .header("X-Buyer-Id", "buyer-null")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"quantity\":null}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_QUANTITY"));
+        }
+
+        @Test
+        @DisplayName("AC-1.3 주문 수량이 문자열이면 400 INVALID_QUANTITY (code도 매핑된다)")
+        void stringIsRejected() throws Exception {
+            mockMvc.perform(post("/orders")
+                            .header("X-Buyer-Id", "buyer-str")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"quantity\":\"abc\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_QUANTITY"));
+        }
+
+        @Test
+        @DisplayName("AC-1.3 주문 수량 필드가 없는 빈 본문은 400 INVALID_QUANTITY")
+        void missingFieldIsRejected() throws Exception {
+            mockMvc.perform(post("/orders")
+                            .header("X-Buyer-Id", "buyer-empty")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_QUANTITY"));
+        }
     }
 
     @Nested
@@ -222,12 +266,16 @@ class PlaceOrderAcceptanceTest extends PersistenceAdapterTest {
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("INSUFFICIENT_QUANTITY"));
 
-            // R16: 실패 시 전체 롤백. BP는 아직 없고(또는 pending=0), Order도 없다.
+            // R16: 실패 시 전체 롤백. 1-A에서 BP 행은 ensureExists로 커밋됐으므로 존재하고,
+            // 주문 트랜잭션의 조건부 UPDATE는 Sale.reserve 실패로 롤백되어 pending=0 그대로.
             tx.execute(s -> {
                 assertThat(orderRepo.count()).isZero();
 
-                bpRepo.findByLimitedSaleIdAndBuyerId(SEED_SALE_ID, new BuyerId("buyer-sold-out"))
-                        .ifPresent(bp -> assertThat(bp.getPendingQuantity()).isZero());
+                BuyerPurchase bp = bpRepo
+                        .findByLimitedSaleIdAndBuyerId(SEED_SALE_ID, new BuyerId("buyer-sold-out"))
+                        .orElseThrow();
+                assertThat(bp.getPendingQuantity()).isZero();
+                assertThat(bp.getConfirmedQuantity()).isZero();
 
                 return null;
             });
@@ -236,6 +284,32 @@ class PlaceOrderAcceptanceTest extends PersistenceAdapterTest {
 
     @Nested
     class AC_1_5_구매_한도 {
+
+        @Test
+        @DisplayName("AC-1.5 행이 없는 구매자가 한도보다 많이 주문해도 409 PURCHASE_LIMIT_EXCEEDED (수량 2, 한도 1)")
+        void rowAbsentOverLimitRejected() throws Exception {
+            mockMvc.perform(post("/orders")
+                            .header("X-Buyer-Id", "buyer-first-over-limit")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"quantity\":2}"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("PURCHASE_LIMIT_EXCEEDED"));
+
+            tx.execute(s -> {
+                assertThat(orderRepo.count()).as("주문 0건").isZero();
+
+                LimitedSale sale = saleRepo.findById(SEED_SALE_ID).orElseThrow();
+                assertThat(sale.getPendingQuantity()).as("한정 판매 확보 0").isZero();
+
+                bpRepo.findByLimitedSaleIdAndBuyerId(SEED_SALE_ID, new BuyerId("buyer-first-over-limit"))
+                        .ifPresent(bp -> {
+                            assertThat(bp.getPendingQuantity()).as("BP 확보 0").isZero();
+                            assertThat(bp.getConfirmedQuantity()).as("BP 확정 0").isZero();
+                        });
+
+                return null;
+            });
+        }
 
         @Test
         @DisplayName("AC-1.5 같은 구매자의 두 번째 주문은 409 PURCHASE_LIMIT_EXCEEDED")
@@ -264,6 +338,40 @@ class PlaceOrderAcceptanceTest extends PersistenceAdapterTest {
                         .orElseThrow();
 
                 assertThat(bp.getPendingQuantity()).isEqualTo(1);
+
+                return null;
+            });
+        }
+    }
+
+    @Nested
+    class ADR_0021_구매자_ID_대소문자 {
+
+        @Test
+        @DisplayName("ADR-0021 'buyer-1'과 'BUYER-1'은 다른 구매자다 — 두 주문 모두 201, BP 행도 두 개")
+        void caseSensitiveBuyerIds() throws Exception {
+            mockMvc.perform(post("/orders")
+                            .header("X-Buyer-Id", "buyer-case")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"quantity\":1}"))
+                    .andExpect(status().isCreated());
+
+            mockMvc.perform(post("/orders")
+                            .header("X-Buyer-Id", "BUYER-CASE")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"quantity\":1}"))
+                    .andExpect(status().isCreated());
+
+            tx.execute(s -> {
+                assertThat(orderRepo.count()).as("두 주문").isEqualTo(2);
+
+                assertThat(bpRepo.findByLimitedSaleIdAndBuyerId(SEED_SALE_ID, new BuyerId("buyer-case")))
+                        .as("소문자 BP 행 존재").isPresent();
+                assertThat(bpRepo.findByLimitedSaleIdAndBuyerId(SEED_SALE_ID, new BuyerId("BUYER-CASE")))
+                        .as("대문자 BP 행 존재").isPresent();
+
+                LimitedSale sale = saleRepo.findById(SEED_SALE_ID).orElseThrow();
+                assertThat(sale.getPendingQuantity()).isEqualTo(2);
 
                 return null;
             });

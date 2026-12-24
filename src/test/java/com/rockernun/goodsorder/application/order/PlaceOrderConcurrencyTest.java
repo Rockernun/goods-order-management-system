@@ -1,6 +1,7 @@
 package com.rockernun.goodsorder.application.order;
 
 import com.rockernun.goodsorder.adapter.persistence.PersistenceAdapterTest;
+import com.rockernun.goodsorder.adapter.persistence.order.OrderJpaRepository;
 import com.rockernun.goodsorder.adapter.persistence.purchase.BuyerPurchaseJpaRepository;
 import com.rockernun.goodsorder.adapter.persistence.sale.LimitedSaleJpaRepository;
 import com.rockernun.goodsorder.application.order.port.provided.PlaceOrder;
@@ -32,6 +33,7 @@ class PlaceOrderConcurrencyTest extends PersistenceAdapterTest {
     private static final Long SEED_SALE_ID = 1L;
 
     @Autowired PlaceOrder placeOrder;
+    @Autowired OrderJpaRepository orderRepo;
     @Autowired LimitedSaleJpaRepository saleRepo;
     @Autowired BuyerPurchaseJpaRepository bpRepo;
     @Autowired TransactionTemplate tx;
@@ -107,9 +109,11 @@ class PlaceOrderConcurrencyTest extends PersistenceAdapterTest {
             assertThat(sale.getPendingQuantity()).isEqualTo(100);
             assertThat(sale.getConfirmedQuantity()).isZero();
 
+            assertThat(orderRepo.count()).as("DB의 주문 수 100건").isEqualTo(100);
+
             List<BuyerPurchase> bps = bpRepo.findAll();
 
-            // INSERT IGNORE는 200명분 다 넣었을 수 있으나, reservePendingQuantity가 성공한 100건만 pending=1.
+            // 1-A: ensureExists가 200명분 BP 행을 다 커밋한다. 그 중 조건부 UPDATE가 성공한 100건만 pending=1.
             long reserved = bps.stream().filter(bp -> bp.getPendingQuantity() > 0).count();
 
             assertThat(reserved).isEqualTo(100);
@@ -173,6 +177,8 @@ class PlaceOrderConcurrencyTest extends PersistenceAdapterTest {
         assertThat(otherError.get()).as("예기치 못한 예외 수").isZero();
 
         tx.execute(s -> {
+            assertThat(orderRepo.count()).as("DB의 주문 수 1건").isEqualTo(1);
+
             BuyerPurchase bp = bpRepo
                     .findByLimitedSaleIdAndBuyerId(SEED_SALE_ID, new BuyerId("buyer-same"))
                     .orElseThrow();
@@ -180,7 +186,68 @@ class PlaceOrderConcurrencyTest extends PersistenceAdapterTest {
             assertThat(bp.getPendingQuantity()).isEqualTo(1);
             assertThat(bp.getConfirmedQuantity()).isZero();
 
+            LimitedSale sale = saleRepo.findById(SEED_SALE_ID).orElseThrow();
+            assertThat(sale.getPendingQuantity()).as("Sale.pending 1").isEqualTo(1);
+            assertThat(sale.getConfirmedQuantity()).as("Sale.confirmed 0").isZero();
+
             return null;
         });
+    }
+
+    @Test
+    @DisplayName("품절 뒤 같은 구매자가 동시 10건 주문: 10건 모두 INSUFFICIENT_QUANTITY, otherError 0 (1213 데드락 없음)")
+    void soldOutSameBuyer10Concurrent() throws Exception {
+        tx.execute(s -> {
+            em.createNativeQuery("UPDATE limited_sale SET pending_quantity = 100 WHERE id = 1").executeUpdate();
+
+            return null;
+        });
+
+        int threadCount = 10;
+
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threadCount);
+
+        AtomicInteger success = new AtomicInteger();
+        AtomicInteger insufficient = new AtomicInteger();
+        AtomicInteger otherError = new AtomicInteger();
+
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+
+        try {
+            for (int i = 0; i < threadCount; i++) {
+                executor.submit(() -> {
+                    try {
+                        startLatch.await();
+
+                        placeOrder.place(new BuyerId("buyer-sold-out-same"), 1);
+
+                        success.incrementAndGet();
+                    } catch (InsufficientQuantityException e) {
+                        insufficient.incrementAndGet();
+                    } catch (Throwable t) {
+                        otherError.incrementAndGet();
+                    } finally {
+                        doneLatch.countDown();
+                    }
+                });
+            }
+
+            startLatch.countDown();
+
+            boolean finished = doneLatch.await(30, TimeUnit.SECONDS);
+
+            assertThat(finished).as("10 스레드가 30초 안에 끝나지 않았다").isTrue();
+        } finally {
+            executor.shutdown();
+
+            boolean terminated = executor.awaitTermination(10, TimeUnit.SECONDS);
+
+            assertThat(terminated).isTrue();
+        }
+
+        assertThat(success.get()).isZero();
+        assertThat(insufficient.get()).isEqualTo(10);
+        assertThat(otherError.get()).as("1213 Deadlock 등 예기치 못한 예외 수").isZero();
     }
 }

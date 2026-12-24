@@ -9,14 +9,20 @@ import com.rockernun.goodsorder.domain.order.Order;
 import com.rockernun.goodsorder.domain.sale.LimitedSale;
 import com.rockernun.goodsorder.domain.shared.BuyerId;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.util.NoSuchElementException;
 
 /**
- * 주문하기 유스케이스 구현(ADR-0020 네이밍 관습: 동사구 인터페이스 + ~Service 구현).
- * R16(한 트랜잭션), ADR-0014(구매 현황 → 주문 저장 → 한정 판매의 순서).
+ * 주문 받기 유스케이스(ADR-0020 네이밍 관습: 동사구 인터페이스 + ~Service 구현).
+ * <p>
+ * ADR-0021의 두 트랜잭션 분리:
+ * <ol>
+ *   <li>R3·R4를 먼저 확인한다(판매 시작 시각, 주문 수량). 트랜잭션 없이, Spring Data의 자동 readOnly 트랜잭션에서 판매를 읽는다.</li>
+ *   <li>ensureExists를 호출해 BP 행만 짧은 자기 트랜잭션으로 커밋한다.</li>
+ *   <li>PlaceOrderTransaction에 위임해 주문 트랜잭션(BP 조건부 UPDATE → Order save → Sale reserve)을 돈다.</li>
+ * </ol>
+ * 두 트랜잭션은 차례로 돈다. 중첩(REQUIRES_NEW) 아니다 — 커넥션 풀 잠김이 없다.
  */
 @Service
 public class PlaceOrderService implements PlaceOrder {
@@ -26,22 +32,21 @@ public class PlaceOrderService implements PlaceOrder {
 
     private final LimitedSaleStore saleStore;
     private final BuyerPurchaseStore buyerPurchaseStore;
-    private final OrderStore orderStore;
+    private final PlaceOrderTransaction placeOrderTransaction;
     private final Clock clock;
 
     public PlaceOrderService(
             LimitedSaleStore saleStore,
             BuyerPurchaseStore buyerPurchaseStore,
-            OrderStore orderStore,
+            PlaceOrderTransaction placeOrderTransaction,
             Clock clock) {
         this.saleStore = saleStore;
         this.buyerPurchaseStore = buyerPurchaseStore;
-        this.orderStore = orderStore;
+        this.placeOrderTransaction = placeOrderTransaction;
         this.clock = clock;
     }
 
     @Override
-    @Transactional
     public OrderPlaced place(BuyerId buyerId, int orderQuantity) {
         LimitedSale sale = saleStore.findById(LIMITED_SALE_ID)
                 .orElseThrow(() -> new NoSuchElementException("한정 판매가 시드되지 않았다. V3 마이그레이션 확인."));
@@ -50,23 +55,9 @@ public class PlaceOrderService implements PlaceOrder {
 
         Order order = new Order(buyerId, sale.getId(), orderQuantity, sale.getSalePrice());  // R4 (INVALID_QUANTITY)
 
-        // ADR-0014 순서: 구매 현황 → 주문 저장 → 한정 판매.
-        // UPSERT 하나로 "없으면 만들고, 있으면 조건부로 확보 수량을 올린다"를 원자적으로 수행한다.
-        int bpUpdated = buyerPurchaseStore.reservePendingQuantity(
-                sale.getId(), buyerId, orderQuantity, sale.getPurchaseLimit());
+        // ensureExists는 짧은 자기 트랜잭션으로 커밋한다. 주문 트랜잭션 밖이다.
+        buyerPurchaseStore.ensureExists(sale.getId(), buyerId);
 
-        if (bpUpdated == 0) {
-            throw new PurchaseLimitExceededException();
-        }
-
-        Order saved = orderStore.save(order);
-
-        int saleUpdated = saleStore.reservePendingQuantity(sale.getId(), orderQuantity);
-
-        if (saleUpdated == 0) {
-            throw new InsufficientQuantityException();
-        }
-
-        return new OrderPlaced(saved.getId(), saved.getStatus());
+        return placeOrderTransaction.reserveAndSave(sale, buyerId, orderQuantity, order);
     }
 }
