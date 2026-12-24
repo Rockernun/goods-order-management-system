@@ -8,7 +8,7 @@
 - 작업 5의 첫 구현(INSERT IGNORE → SELECT → UPDATE 세 단계)이 같은 구매자의 동시 주문에서 1213 데드락을 만들었다. INSERT IGNORE가 duplicate에 shared lock을 걸고, 뒤 UPDATE의 X lock이 그 S와 교차했다.
 - 그 뒤 PR #6의 첫 설계(UPSERT 하나: `INSERT ... ON DUPLICATE KEY UPDATE pending = IF(...)`)는 같은 구매자의 경합을 unique index 레코드 X lock으로 직렬화했지만, **품절 뒤 같은 구매자가 동시에 주문**하면 1213 데드락이 돌아왔다. 메커니즘은 다음과 같다. (a) 새 행을 INSERT한 트랜잭션이 Sale 확보 실패로 롤백하면 그 행이 지워진다. (b) 그 사이 뒤에 줄 선 같은 구매자의 다른 트랜잭션들이 같은 갭에 들어가려고 insert intention lock을 기다리며 각자 unique 인덱스의 supremum에 갭 X lock을 쥐었다. (c) 서로의 갭 lock에 막혀 insert intention이 못 진행 — 순환이 된다. InnoDB의 데드락 기록(`SHOW ENGINE INNODB STATUS`)에 HOLDS `lock_mode X`, WAITING `lock_mode X insert intention`, 자리는 `uq_buyer_purchase_sale_buyer`의 supremum으로 남는다. 리뷰어가 MySQL 8.0.46에서 10건 × 20회 실측해 154/200건에서 재현했다.
 - UPSERT는 `useAffectedRows=true` 설정에도 의존했다. 이 설정은 앱의 모든 UPDATE 반환값을 바꾼다(찾았지만 값이 그대로인 UPDATE가 0을 돌려준다). 한 유스케이스의 감지 로직이 전역 설정에 숨은 의존이 되는 결.
-- REQUIRES_NEW로 INSERT IGNORE를 떼어내는 길은 데드락은 피하지만 요청당 DB 커넥션을 둘(메인 + REQUIRES_NEW) 동시에 쥔다. HikariCP 공식(`Tn × (Cm − 1) + 1`)에서 Cm=2가 되어 풀 크기가 기본 10 이하일 때 풀 잠김이 생길 수 있다. 테스트에서 재현됐다.
+- REQUIRES_NEW로 INSERT IGNORE를 떼어내는 길은 데드락은 피하지만 요청당 DB 커넥션을 둘(메인 + REQUIRES_NEW) 동시에 쥔다. HikariCP 공식(`Tn × (Cm − 1) + 1`)에서 Cm=2가 되어 풀이 `Tn + 1`(200 스레드에서 201)보다 작을 때(기본 10) 풀 잠김이 생길 수 있다. 테스트에서 재현됐다.
 
 ## 결정
 
