@@ -1,6 +1,6 @@
 # Plan 01. 첫 슬라이스: 주문, 결제, 출고 요청
 
-`docs/plan/01-first-slice.md` · 상태: 초안 · 시작: 2026-12-17 · 고침: 2026-12-17 (AI가 고른 곳 1과 4 승인), 2026-12-18 (작업 3과 작업 5의 검증할 내용에 ArchUnit `.allowEmptyShould(true)` 벗기기 문장 추가, 작업 2에서), 2026-12-18 (작업 3·4의 만드는 것에 ADR-0018 반영), 2026-12-18 (작업 4에 `orders` 테이블 이름 메모), 2026-12-18 (작업 4에 수량 컬럼 `updatable="false"` 메모), 2026-12-19 (작업 4에 도메인 reserve·confirmPayment 제거와 값 객체 `<embeddable>` 결정), 2026-12-19 (작업 4의 검증할 내용에 R2 데드락·R8·R14·왕복 추가, R2 "행 없던 구매자"와 "동시"는 작업 5로)
+`docs/plan/01-first-slice.md` · 상태: 초안 · 시작: 2026-12-17 · 고침: 2026-12-17 (AI가 고른 곳 1과 4 승인), 2026-12-18 (작업 3과 작업 5의 검증할 내용에 ArchUnit `.allowEmptyShould(true)` 벗기기 문장 추가, 작업 2에서), 2026-12-18 (작업 3·4의 만드는 것에 ADR-0018 반영), 2026-12-18 (작업 4에 `orders` 테이블 이름 메모), 2026-12-18 (작업 4에 수량 컬럼 `updatable="false"` 메모), 2026-12-19 (작업 4에 도메인 reserve·confirmPayment 제거와 값 객체 `<embeddable>` 결정), 2026-12-19 (작업 4의 검증할 내용에 R2 데드락·R8·R14·왕복 추가, R2 "행 없던 구매자"와 "동시"는 작업 5로), 2026-12-24 (작업 5의 만드는 것과 관련에 ADR-0019·0020·0021 반영)
 
 ## 이 문서를 읽는 법
 
@@ -61,14 +61,15 @@
 
 ### 5. 주문하기 [ ]
 
-- 만드는 것: 주문 받기 유스케이스(R16의 트랜잭션, ADR-0014의 순서), 구매자 ID 헤더 확인, 주문하기 API.
+- 만드는 것: 주문 받기 유스케이스(R16의 트랜잭션, ADR-0014의 순서), 구매자 ID 헤더 확인, 주문하기 API. 애플리케이션 포트는 `provided`와 `required`로 나눈다(ADR-0020). 유스케이스 인터페이스는 동사구(`PlaceOrder`), 메서드는 짧은 동사(`place`), 구현은 `PlaceOrderService`다(ADR-0020). `BuyerId`는 생성자에서 null·공백·형식을 검증한다(AC-1.1, AC-1.10). 판매 시작 시각 비교에 `Clock` 빈을 주입해 테스트에서 `@MockitoBean`으로 바꿔 끼운다. 구매 현황의 "행 생성 + 조건부 UPDATE"는 `INSERT ... ON DUPLICATE KEY UPDATE` 하나로 묶는다(ADR-0021). `useAffectedRows=true`를 Hikari data-source property로 켠다(ADR-0021). HTTP 응답은 거부 사유 코드를 400(검증)과 409(상태·수량·한도)로 가른다.
 - 검증할 내용:
   - AC-1.1 ~ AC-1.7, AC-1.10: 수용 테스트. 거부 사유의 코드까지 확인한다.
   - AC-1.8: 판매 할당량 100개에 서로 다른 구매자 200명이 동시에 1개씩 주문한다. 성공 100건, INSUFFICIENT_QUANTITY 100건이다. 한정 판매의 확보 수량은 100이다. 구매자마다 구매 현황의 합은 1 이하다.
   - AC-1.9: 같은 구매자가 동시에 10건 주문한다. 성공 1건, PURCHASE_LIMIT_EXCEEDED 9건이다. 그 구매자의 확보 수량은 1이다.
   - AC-1.11: 주문 저장에 실패하는 테스트용 저장소를 끼운다. 한정 판매와 구매 현황의 확보 수량이 그대로다.
+  - BuyerPurchaseJpaRepository의 UPSERT 세 분기(INSERT=1, UPDATE-changed=2, UPDATE-unchanged=0)를 각각 짚는다. `useAffectedRows` 의존을 이 테스트가 짚는다.
   - application 패키지에 첫 클래스가 생기면 `ArchitectureTest`에서 `that` 절이 `com.rockernun.goodsorder.application..`인 규칙(`@DisplayName`이 `ADR-0007 application은 adapter를 모른다`)에서 `.allowEmptyShould(true)`를 지운다. 작업 5보다 일찍 application이 채워지면 그 작업에서 벗긴다. 지운 뒤 이 규칙이 그대로 초록인지 확인한다.
-- 관련: Spec 01 목표 1, R1, R2, R16, ADR-0007, ADR-0013, ADR-0014
+- 관련: Spec 01 목표 1, R1, R2, R16, ADR-0007, ADR-0013, ADR-0014, ADR-0019, ADR-0020, ADR-0021
 
 ### 6. 결제하기 [ ]
 
