@@ -9,6 +9,8 @@ import com.rockernun.goodsorder.domain.order.Order;
 import com.rockernun.goodsorder.domain.sale.LimitedSale;
 import com.rockernun.goodsorder.domain.shared.BuyerId;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.util.NoSuchElementException;
@@ -47,7 +49,10 @@ public class PlaceOrderService implements PlaceOrder {
     }
 
     @Override
+    @Transactional(propagation = Propagation.NEVER)
     public OrderPlaced place(BuyerId buyerId, int orderQuantity) {
+        // Propagation.NEVER: 바깥 트랜잭션에서 호출되면 IllegalTransactionStateException.
+        // 바깥 트랜잭션에 ensureExists가 합류하면 1-A가 막은 품절 데드락이 조용히 돌아온다(ADR-0021).
         LimitedSale sale = saleStore.findById(LIMITED_SALE_ID)
                 .orElseThrow(() -> new NoSuchElementException("한정 판매가 시드되지 않았다. V3 마이그레이션 확인."));
 

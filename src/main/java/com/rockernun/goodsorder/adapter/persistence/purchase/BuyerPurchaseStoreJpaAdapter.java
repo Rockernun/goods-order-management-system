@@ -16,8 +16,9 @@ class BuyerPurchaseStoreJpaAdapter implements BuyerPurchaseStore {
 
     /**
      * 짧은 자기 트랜잭션. 주문 트랜잭션 밖에서 호출된다(ADR-0021).
-     * ensureRowExists의 INSERT가 유니크 충돌에 shared lock을 걸더라도 이 트랜잭션이 즉시
-     * 커밋되어 lock이 풀린다 — 뒤의 주문 트랜잭션에는 S lock이 쥐어지지 않는다.
+     * ensureRowExists의 INSERT는 유니크 인덱스에 X lock(next-key, MySQL 8.4 17.7.3)을
+     * 잡지만 이 트랜잭션이 즉시 커밋되어 lock이 풀린다 — 뒤의 주문 트랜잭션은 BP 행에
+     * INSERT가 아니라 조건부 UPDATE로 접근하므로 lock 영역이 그 레코드 하나로 좁혀진다.
      */
     @Override
     @Transactional

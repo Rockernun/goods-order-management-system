@@ -301,11 +301,12 @@ class PlaceOrderAcceptanceTest extends PersistenceAdapterTest {
                 LimitedSale sale = saleRepo.findById(SEED_SALE_ID).orElseThrow();
                 assertThat(sale.getPendingQuantity()).as("한정 판매 확보 0").isZero();
 
-                bpRepo.findByLimitedSaleIdAndBuyerId(SEED_SALE_ID, new BuyerId("buyer-first-over-limit"))
-                        .ifPresent(bp -> {
-                            assertThat(bp.getPendingQuantity()).as("BP 확보 0").isZero();
-                            assertThat(bp.getConfirmedQuantity()).as("BP 확정 0").isZero();
-                        });
+                BuyerPurchase bp = bpRepo
+                        .findByLimitedSaleIdAndBuyerId(SEED_SALE_ID, new BuyerId("buyer-first-over-limit"))
+                        .orElseThrow(() -> new AssertionError(
+                                "BP 행은 ensureExists에서 커밋됐어야 한다(ADR-0021)."));
+                assertThat(bp.getPendingQuantity()).as("BP 확보 0").isZero();
+                assertThat(bp.getConfirmedQuantity()).as("BP 확정 0").isZero();
 
                 return null;
             });

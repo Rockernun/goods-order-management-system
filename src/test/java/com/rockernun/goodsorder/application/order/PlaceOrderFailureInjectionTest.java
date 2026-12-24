@@ -16,7 +16,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -26,7 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doThrow;
 
 /**
  * AC-1.11: 주문·BP·Sale의 수량 변화는 한 트랜잭션 안에서 함께 일어난다(R16).
@@ -47,7 +46,7 @@ class PlaceOrderFailureInjectionTest extends PersistenceAdapterTest {
     @Autowired TransactionTemplate tx;
     @Autowired EntityManager em;
 
-    @MockitoBean OrderStore orderStore;
+    @MockitoSpyBean OrderStore orderStore;
     @MockitoSpyBean LimitedSaleStore saleStore;
 
     @AfterEach
@@ -65,7 +64,7 @@ class PlaceOrderFailureInjectionTest extends PersistenceAdapterTest {
     @Test
     @DisplayName("AC-1.11 Order 저장이 실패하면 BP의 확보 수량이 0으로 되돌아가고 주문은 없다 (Sale은 ADR-0014 순서상 아직 건드리지 않았다)")
     void ac111_rollsBackBuyerPurchaseWhenOrderStoreThrows() {
-        when(orderStore.save(any(Order.class))).thenThrow(new RuntimeException("주입된 저장 실패"));
+        doThrow(new RuntimeException("주입된 저장 실패")).when(orderStore).save(any(Order.class));
 
         assertThatThrownBy(() -> placeOrder.place(new BuyerId("buyer-order-fail"), 1))
                 .isInstanceOf(RuntimeException.class)
