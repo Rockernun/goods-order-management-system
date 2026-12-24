@@ -6,7 +6,6 @@ import com.rockernun.goodsorder.application.order.port.required.BuyerPurchaseSto
 import com.rockernun.goodsorder.application.order.port.required.LimitedSaleStore;
 import com.rockernun.goodsorder.application.order.port.required.OrderStore;
 import com.rockernun.goodsorder.domain.order.Order;
-import com.rockernun.goodsorder.domain.purchase.BuyerPurchase;
 import com.rockernun.goodsorder.domain.sale.LimitedSale;
 import com.rockernun.goodsorder.domain.shared.BuyerId;
 import org.springframework.stereotype.Service;
@@ -52,10 +51,9 @@ public class PlaceOrderService implements PlaceOrder {
         Order order = new Order(buyerId, sale.getId(), orderQuantity, sale.getSalePrice());  // R4 (INVALID_QUANTITY)
 
         // ADR-0014 순서: 구매 현황 → 주문 저장 → 한정 판매.
-        BuyerPurchase buyerPurchase = buyerPurchaseStore.findOrCreate(sale.getId(), buyerId);
-
+        // UPSERT 하나로 "없으면 만들고, 있으면 조건부로 확보 수량을 올린다"를 원자적으로 수행한다.
         int bpUpdated = buyerPurchaseStore.reservePendingQuantity(
-                buyerPurchase.getId(), orderQuantity, sale.getPurchaseLimit());
+                sale.getId(), buyerId, orderQuantity, sale.getPurchaseLimit());
 
         if (bpUpdated == 0) {
             throw new PurchaseLimitExceededException();

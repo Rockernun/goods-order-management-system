@@ -14,26 +14,27 @@ public interface BuyerPurchaseJpaRepository extends JpaRepository<BuyerPurchase,
     Optional<BuyerPurchase> findByLimitedSaleIdAndBuyerId(Long limitedSaleId, BuyerId buyerId);
 
     /**
-     * (한정 판매, 구매자) 행을 "있으면 그대로, 없으면 만든다"의 네이티브 쿼리.
-     * MySQL의 INSERT IGNORE는 유니크 충돌을 조용히 무시한다 — 유니크 충돌로 전체 트랜잭션이 롤백되지 않는다(ADR-0013).
+     * R2의 원자적 UPSERT. "(한정 판매, 구매자) 행이 없으면 pending=qty로 만들고,
+     * 있으면 (pending + confirmed + qty <= purchaseLimit)일 때만 pending을 qty만큼 올린다."
+     * <ul>
+     *   <li>INSERT 성공: affected rows = 1</li>
+     *   <li>UPDATE가 조건 참으로 값을 바꿈: affected rows = 2</li>
+     *   <li>UPDATE가 조건 거짓으로 값이 그대로: affected rows = 0 (한도 초과)</li>
+     * </ul>
+     * 숫자 의미는 MySQL Connector/J의 {@code useAffectedRows=false}(기본값)에 의존한다.
      */
     @Modifying
-    @Query(value = "INSERT IGNORE INTO buyer_purchase (limited_sale_id, buyer_id, pending_quantity, confirmed_quantity) " +
-                   "VALUES (:saleId, :buyerId, 0, 0)",
+    @Query(value = "INSERT INTO buyer_purchase (limited_sale_id, buyer_id, pending_quantity, confirmed_quantity) " +
+                   "VALUES (:saleId, :buyerId, :qty, 0) " +
+                   "ON DUPLICATE KEY UPDATE pending_quantity = " +
+                   "IF(pending_quantity + confirmed_quantity + :qty <= :purchaseLimit, " +
+                   "   pending_quantity + :qty, " +
+                   "   pending_quantity)",
            nativeQuery = true)
-    int insertIfAbsent(@Param("saleId") Long saleId, @Param("buyerId") String buyerId);
-
-    /**
-     * R2 (ADR-0013): (확보 + 확정 + 주문 수량)이 구매 한도 이하일 때만 확보 수량을 늘린다.
-     * 구매 한도는 호출자가 인자로 넘긴다. limited_sale 서브쿼리를 쓰면 InnoDB가 그 행에 S 락을 쥐어
-     * ADR-0014 순서로 두 주문이 교차할 때 데드락이 난다(1213).
-     * 바뀐 행 수를 반환한다. 0이면 조건을 어긴다.
-     */
-    @Modifying
-    @Query("UPDATE BuyerPurchase bp SET bp.pendingQuantity = bp.pendingQuantity + :qty " +
-           "WHERE bp.id = :id " +
-           "AND bp.pendingQuantity + bp.confirmedQuantity + :qty <= :purchaseLimit")
-    int reservePendingQuantity(@Param("id") Long id, @Param("qty") int qty, @Param("purchaseLimit") int purchaseLimit);
+    int reservePendingQuantity(@Param("saleId") Long saleId,
+                               @Param("buyerId") String buyerId,
+                               @Param("qty") int qty,
+                               @Param("purchaseLimit") int purchaseLimit);
 
     /**
      * R8 (ADR-0015): 승인 뒤 확보 수량을 판매 확정 수량으로 옮긴다.

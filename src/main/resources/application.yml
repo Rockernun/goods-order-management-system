@@ -3,6 +3,11 @@ spring:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      data-source-properties:
+        # UPSERT의 affected rows 의미를 "changed rows"로 바꾼다(ADR-0021).
+        # 기본값(false)에서는 ON DUPLICATE KEY UPDATE의 unchanged 분기도 1을 돌려준다.
+        useAffectedRows: true
   jpa:
     hibernate:
       ddl-auto: validate
