@@ -1,12 +1,12 @@
 # ADR-0021. 구매 현황의 행 생성과 확보 수량 증가는 두 트랜잭션으로 나눈다
 
-`docs/adr/0021-upsert-for-buyer-purchase.md` · 상태: 채택 · 2026-12-24 · 근거: 나, 2026-12-24 승인 · 고침: 2026-12-24 (PR #6 리뷰 반영 — UPSERT 하나에서 1-A의 두 트랜잭션으로), 2026-12-24 (PR #6 2차 리뷰 반영 — 데드락 원리 정정, useAffectedRows "두지 않는다", "Testcontainers 우연히 case-sensitive" 제거, Propagation.NEVER 가드, 두 분기·동시 커넥션·대가 문구), 2026-12-24 (PR #6 3차 리뷰 반영 — REQUIRES_NEW 풀 크기 문구 `Tn+1(200 스레드에서 201)보다 작을 때(기본 10)`)
+`docs/adr/0021-upsert-for-buyer-purchase.md` · 상태: 채택 · 2026-12-24 · 근거: 나, 2026-12-24 승인 · 고침: 2026-12-24 (PR #6 리뷰 반영 — UPSERT 하나에서 1-A의 두 트랜잭션으로), 2026-12-24 (PR #6 2차 리뷰 반영 — 데드락 원리 정정, useAffectedRows "두지 않는다", "Testcontainers 우연히 case-sensitive" 제거, Propagation.NEVER 가드, 두 분기·동시 커넥션·대가 문구), 2026-12-24 (PR #6 3차 리뷰 반영 — REQUIRES_NEW 풀 크기 문구 `Tn+1(200 스레드에서 201)보다 작을 때(기본 10)`), 2026-12-25 (PR #6 퀴즈 리뷰 반영 — 조건부 UPDATE "실행되지 않는다"의 틀린 표현을 "실행되어 X 레코드 락을 걸지만 바꾸는 행이 없다"로)
 
 ## 맥락
 
 - ADR-0013은 "구매 현황 행이 없는 구매자는 행을 먼저 만든다. 유니크 제약으로 동시 생성을 하나로 좁힌다"와 "구매 한도 이하일 때만 확보 수량을 늘리는 조건부 UPDATE"의 두 결정을 둔다.
 - 작업 5의 첫 구현(INSERT IGNORE → SELECT → UPDATE 세 단계)이 같은 구매자의 동시 주문에서 1213 데드락을 만들었다. INSERT IGNORE가 duplicate에 shared lock을 걸고, 뒤 UPDATE의 X lock이 그 S와 교차했다.
-- 그 뒤 PR #6의 첫 설계(UPSERT 하나: `INSERT ... ON DUPLICATE KEY UPDATE pending = IF(...)`)는 같은 구매자의 경합을 unique index 레코드 X lock으로 직렬화했지만, **품절 뒤 같은 구매자가 동시에 주문**하면 1213 데드락이 돌아왔다. 메커니즘은 다음과 같다. (a) 새 행을 INSERT한 트랜잭션이 Sale 확보 실패로 롤백하면 그 행이 지워진다. (b) 그 사이 뒤에 줄 선 같은 구매자의 다른 트랜잭션들이 같은 갭에 들어가려고 insert intention lock을 기다리며 각자 unique 인덱스의 supremum에 갭 X lock을 쥐었다. (c) 서로의 갭 lock에 막혀 insert intention이 못 진행 — 순환이 된다. InnoDB의 데드락 기록(`SHOW ENGINE INNODB STATUS`)에 HOLDS `lock_mode X`, WAITING `lock_mode X insert intention`, 자리는 `uq_buyer_purchase_sale_buyer`의 supremum으로 남는다. 리뷰어가 MySQL 8.0.46에서 10건 × 20회 실측해 154/200건에서 재현했다.
+- 그 뒤 PR #6의 첫 설계(UPSERT 하나: `INSERT ... ON DUPLICATE KEY UPDATE pending = IF(...)`)는 같은 구매자의 경합을 unique index 레코드 X lock으로 직렬화했지만, **품절 뒤 같은 구매자가 동시에 주문**하면 1213 데드락이 돌아왔다. 메커니즘은 다음과 같다. (a) 새 행을 INSERT한 트랜잭션 A가 Sale 확보 실패로 롤백하면 그 행이 지워진다. (b) 뒤에 줄 선 같은 구매자의 다른 트랜잭션들은 A의 새 행에 X next-key lock을 요청하고 기다리던 중이다. 행이 지워지자 각자 그 자리(unique 인덱스의 supremum)의 갭 X lock을 쥔다. 갭 lock끼리는 함께 쥘 수 있다. (c) 각자 그 갭에 insert intention lock을 추가로 요청한다. 갭 X와 insert intention은 호환되지 않으므로 서로의 갭 X에 막혀 못 진행 — 순환이 된다. InnoDB의 데드락 기록(`SHOW ENGINE INNODB STATUS`)에 HOLDS `lock_mode X`, WAITING `lock_mode X insert intention`, 자리는 `uq_buyer_purchase_sale_buyer`의 supremum으로 남는다. 리뷰어가 MySQL 8.0.46에서 10건 × 20회 실측해 154/200건에서 재현했다.
 - UPSERT는 `useAffectedRows=true` 설정에도 의존했다. 이 설정은 앱의 모든 UPDATE 반환값을 바꾼다(찾았지만 값이 그대로인 UPDATE가 0을 돌려준다). 한 유스케이스의 감지 로직이 전역 설정에 숨은 의존이 되는 결.
 - REQUIRES_NEW로 INSERT IGNORE를 떼어내는 길은 데드락은 피하지만 요청당 DB 커넥션을 둘(메인 + REQUIRES_NEW) 동시에 쥔다. HikariCP 공식(`Tn × (Cm − 1) + 1`)에서 Cm=2가 되어 풀이 `Tn + 1`(200 스레드에서 201)보다 작을 때(기본 10) 풀 잠김이 생길 수 있다. 테스트에서 재현됐다.
 
@@ -14,9 +14,9 @@
 
 - 구매 현황 행 생성과 확보 수량 증가를 **두 트랜잭션으로 나누고 차례로** 호출한다. 중첩하지 않는다.
     1. **주문 트랜잭션 밖**: `BuyerPurchaseStore.ensureExists(saleId, buyerId)`. 어댑터의 짧은 자기 트랜잭션이다. `INSERT ... ON DUPLICATE KEY UPDATE id = id`로 행만 만들고(없으면) 또는 아무것도 바꾸지 않고(있으면) 바로 커밋한다. 유니크 충돌은 `ON DUPLICATE KEY UPDATE`로 삼켜져 예외가 올라오지 않는다.
-    2. **주문 트랜잭션 안**: `BuyerPurchaseStore.reservePendingQuantity(saleId, buyerId, qty, purchaseLimit)`. 조건부 UPDATE 하나. WHERE 절에 `pending + confirmed + :qty <= :purchaseLimit`를 둔다. 바뀐 행 수가 1이면 성공, 0이면 한도 초과(WHERE가 걸러서 UPDATE가 실행되지 않은 것).
+    2. **주문 트랜잭션 안**: `BuyerPurchaseStore.reservePendingQuantity(saleId, buyerId, qty, purchaseLimit)`. 조건부 UPDATE 하나. WHERE 절에 `pending + confirmed + :qty <= :purchaseLimit`를 둔다. 바뀐 행 수가 1이면 성공, 0이면 한도 초과(UPDATE 문은 그 행을 찾아 잠그지만 WHERE의 한도 조건이 거짓이라 바꾸는 행이 없다).
 - 호출 순서는 R3·R4를 먼저 확인한 뒤 ensureExists → (주문 트랜잭션: 조건부 UPDATE → Order 저장 → Sale 확보 수량 증가)이다. ADR-0014 순서는 그대로다.
-- `useAffectedRows` 설정은 두지 않는다. 조건부 UPDATE는 "WHERE가 거짓이어서 UPDATE 자체가 돌지 않은" 경우만 0을 돌려주고, "찾았지만 값이 그대로인 UPDATE"는 생기지 않으므로 드라이버 기본값(`useAffectedRows=false`: matched rows)에서도 숫자 의미가 뒤틀리지 않는다.
+- `useAffectedRows` 설정은 두지 않는다. 조건부 UPDATE는 WHERE의 한도 조건에 맞는 행이 없을 때만 0을 돌려주고, 조건이 참이면 qty >= 1이라 값이 반드시 바뀌므로 "찾았지만 값이 그대로인 UPDATE"는 생기지 않는다. 드라이버 기본값(`useAffectedRows=false`: matched rows)에서도 숫자 의미가 뒤틀리지 않는다.
 - `PlaceOrderService.place`에 `@Transactional(propagation = NEVER)`를 단다. 바깥 트랜잭션에서 호출되면 `ensureExists`가 그 트랜잭션에 합류해 "품절 뒤 같은 구매자 동시 주문"의 데드락이 조용히 돌아온다. NEVER가 그 호출을 `IllegalTransactionStateException`으로 바로 드러낸다.
 - 구매자 ID의 대소문자를 구별한다. V4 마이그레이션으로 `buyer_purchase.buyer_id`와 `orders.buyer_id`를 `CHARACTER SET ascii COLLATE ascii_bin`으로 바꾼다. Testcontainers 2.0.5의 MySQL 이미지는 기본 my.cnf에 collation 설정이 없어 컬럼이 `utf8mb4_0900_ai_ci`가 된다. V4 없이 `caseSensitiveBuyerIds` 테스트를 돌리면 두 번째 주문이 409로 떨어지는 red가 그대로 재현된다.
 

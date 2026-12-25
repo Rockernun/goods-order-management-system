@@ -27,9 +27,11 @@ public interface BuyerPurchaseJpaRepository extends JpaRepository<BuyerPurchase,
 
     /**
      * R2 조건부 UPDATE. (pending + confirmed + :qty)가 :purchaseLimit 이하일 때만 pending을 올린다.
-     * 바뀐 행 수를 반환한다. 0이면 한도 초과(WHERE가 걸러서 UPDATE가 실행되지 않은 것).
-     * useAffectedRows 설정과 무관하다 — "조건이 거짓이어서 unchanged UPDATE"가 아니라
-     * "WHERE가 거짓이어서 UPDATE 자체가 돌지 않은 것"이므로 숫자는 명확히 0이다.
+     * 바뀐 행 수를 반환한다. 0이면 한도 초과다. UPDATE 문은 실행되어 그 행을 찾아 X 레코드 락을 걸지만,
+     * WHERE의 한도 조건이 거짓이라 바꾸는 행이 없다. 락은 트랜잭션이 끝날 때까지 남는다
+     * (MySQL 8.4 17.7.3: UPDATE는 훑은 인덱스 레코드에 락을 걸고, WHERE가 그 행을 걸러도 마찬가지다).
+     * 조건이 참이면 qty >= 1이라 값이 반드시 바뀌므로 찾은 행 수와 바뀐 행 수가 늘 같다(1 또는 0).
+     * 그래서 useAffectedRows 설정과 무관하다.
      */
     @Modifying
     @Query("UPDATE BuyerPurchase bp SET bp.pendingQuantity = bp.pendingQuantity + :qty " +
