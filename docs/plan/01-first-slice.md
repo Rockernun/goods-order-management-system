@@ -59,7 +59,7 @@
   - 왕복: LimitedSale과 Order를 저장했다가 다시 읽어 모든 필드가 같은지 확인한다. saleStartAt은 마이크로초 정밀도로 둘러본다.
 - 관련: ADR-0003, ADR-0013, ADR-0017
 
-### 5. 주문하기 [ ]
+### 5. 주문하기 [x]
 
 - 만드는 것: 주문 받기 유스케이스(R16의 트랜잭션, ADR-0014의 순서), 구매자 ID 헤더 확인, 주문하기 API. 애플리케이션 포트는 `provided`와 `required`로 나눈다(ADR-0020). 유스케이스 인터페이스는 동사구(`PlaceOrder`), 메서드는 짧은 동사(`place`), 구현은 `PlaceOrderService`다(ADR-0020). `BuyerId`는 생성자에서 null·공백·형식을 검증한다(AC-1.1, AC-1.10). 판매 시작 시각 비교에 `Clock` 빈을 주입해 테스트에서 `@MockitoBean`으로 바꿔 끼운다. 구매 현황의 "행 생성 + 조건부 UPDATE"는 두 트랜잭션으로 나눈다(ADR-0021의 1-A): `ensureExists`는 짧은 자기 트랜잭션에서 `INSERT ... ON DUPLICATE KEY UPDATE id = id`로 행만 만들어 커밋하고, 주문 트랜잭션에서는 조건부 UPDATE로 확보 수량을 올린다. `useAffectedRows` 설정은 두지 않는다. 구매자 ID는 대소문자를 구별한다 — V4 마이그레이션으로 `buyer_id`를 `ascii_bin`으로(ADR-0021). HTTP 응답은 거부 사유 코드를 400(검증)과 409(상태·수량·한도)로 가른다. 본문 파싱 실패(수량 1.5·null·"abc")는 `OrderController`의 로컬 `@ExceptionHandler`가 400 INVALID_QUANTITY로 매핑한다(Jackson `accept-float-as-int: false`, `fail-on-null-for-primitives: true`).
 - 검증할 내용:
