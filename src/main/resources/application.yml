@@ -3,6 +3,16 @@ spring:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
+    # useAffectedRows 설정은 ADR-0021의 1-A 재설계로 지웠다. 조건부 UPDATE는 WHERE가 거짓이면
+    # 0을 돌려주고 참이면 1을 돌려준다. "찾았지만 값이 그대로인 UPDATE"가 없으므로 드라이버 기본값
+    # (useAffectedRows=false: matched rows)에서도 숫자 의미가 뒤틀리지 않는다.
+  jackson:
+    deserialization:
+      # 수량 1.5가 조용히 1로 받아들여지면 R4를 통과한다. 실수는 본문 파싱에서 거부하고,
+      # OrderController의 @ExceptionHandler가 400 INVALID_QUANTITY로 매핑한다.
+      accept-float-as-int: false
+      # 주문 수량에 null이 들어오면 본문 파싱에서 거부한다(PlaceOrderRequest의 int quantity가 null을 못 받는다).
+      fail-on-null-for-primitives: true
   jpa:
     hibernate:
       ddl-auto: validate

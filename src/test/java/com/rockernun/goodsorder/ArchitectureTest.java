@@ -51,7 +51,6 @@ class ArchitectureTest {
                 .that().resideInAPackage("com.rockernun.goodsorder.application..")
                 .should().dependOnClassesThat()
                 .resideInAPackage("com.rockernun.goodsorder.adapter..")
-                .allowEmptyShould(true)
                 .check(PRODUCTION_CLASSES);
     }
 }

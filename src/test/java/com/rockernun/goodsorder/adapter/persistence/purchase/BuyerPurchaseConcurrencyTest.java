@@ -70,20 +70,13 @@ class BuyerPurchaseConcurrencyTest extends PersistenceAdapterTest {
 
         int purchaseLimit = 10;
 
-        Long bpAId = tx.execute(s -> {
-            BuyerPurchase a = new BuyerPurchase(saleId, new BuyerId("a"));
+        // ADR-0021의 1-A 설계대로 BP 행을 먼저 ensureRowExists로 커밋해 둔다.
+        // 두 세션이 동시에 조건부 UPDATE 분기를 타는 상황을 만든다.
+        tx.execute(s -> {
+            bpRepository.ensureRowExists(saleId, "a");
+            bpRepository.ensureRowExists(saleId, "b");
 
-            bpRepository.save(a);
-
-            return a.getId();
-        });
-
-        Long bpBId = tx.execute(s -> {
-            BuyerPurchase b = new BuyerPurchase(saleId, new BuyerId("b"));
-
-            bpRepository.save(b);
-
-            return b.getId();
+            return null;
         });
 
         CountDownLatch bothR2Done = new CountDownLatch(2);
@@ -96,7 +89,7 @@ class BuyerPurchaseConcurrencyTest extends PersistenceAdapterTest {
         executor.submit(() -> {
             try {
                 tx.execute(status -> {
-                    bpRepository.reservePendingQuantity(bpAId, 1, purchaseLimit);
+                    bpRepository.reservePendingQuantity(saleId, new BuyerId("a"), 1, purchaseLimit);
 
                     bothR2Done.countDown();
 
@@ -119,7 +112,7 @@ class BuyerPurchaseConcurrencyTest extends PersistenceAdapterTest {
         executor.submit(() -> {
             try {
                 tx.execute(status -> {
-                    bpRepository.reservePendingQuantity(bpBId, 1, purchaseLimit);
+                    bpRepository.reservePendingQuantity(saleId, new BuyerId("b"), 1, purchaseLimit);
 
                     bothR2Done.countDown();
 

@@ -65,31 +65,79 @@ class BuyerPurchaseJpaRepositoryTest extends PersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("R2 (확보 + 확정 + 주문 수량)이 구매 한도 이하면 조건부 UPDATE가 행 하나를 바꾼다")
-    void reservesWhenWithinLimit() {
+    @DisplayName("R2 ADR-0021 ensureRowExists: BP 행이 없으면 pending=0, confirmed=0으로 만들고 affected rows=1")
+    void ensureRowExistsInsertsWhenAbsent() {
         LimitedSale sale = saveSale(1);
 
-        BuyerPurchase purchase = savePurchase(sale.getId(), "buyer-1");
+        int inserted = repository.ensureRowExists(sale.getId(), "buyer-ensure");
 
-        int updated = repository.reservePendingQuantity(purchase.getId(), 1, sale.getPurchaseLimit());
+        assertThat(inserted).isEqualTo(1);
 
-        assertThat(updated).isEqualTo(1);
-        assertThat(reload(purchase.getId()).getPendingQuantity()).isEqualTo(1);
+        BuyerPurchase bp = repository
+                .findByLimitedSaleIdAndBuyerId(sale.getId(), new BuyerId("buyer-ensure"))
+                .orElseThrow();
+        assertThat(bp.getPendingQuantity()).isZero();
+        assertThat(bp.getConfirmedQuantity()).isZero();
     }
 
     @Test
-    @DisplayName("R2 (확보 + 확정 + 주문 수량)이 구매 한도를 넘으면 조건부 UPDATE가 바꾼 행이 0이다")
+    @DisplayName("R2 ADR-0021 ensureRowExists: BP 행이 있으면 id = id noop으로 아무 변화도 없다")
+    void ensureRowExistsIsNoopWhenPresent() {
+        LimitedSale sale = saveSale(2);
+
+        savePurchase(sale.getId(), "buyer-dup");
+
+        // 두 번째 호출: 유니크 충돌이 ON DUPLICATE KEY UPDATE로 삼켜진다 — 트랜잭션이 깨지지 않는다.
+        repository.ensureRowExists(sale.getId(), "buyer-dup");
+
+        entityManager.flush();
+        entityManager.clear();
+
+        BuyerPurchase bp = repository
+                .findByLimitedSaleIdAndBuyerId(sale.getId(), new BuyerId("buyer-dup"))
+                .orElseThrow();
+        assertThat(bp.getPendingQuantity()).isZero();
+        assertThat(bp.getConfirmedQuantity()).isZero();
+    }
+
+    @Test
+    @DisplayName("R2 ADR-0021 reservePendingQuantity: 조건이 참이면 affected rows=1로 pending을 올린다")
+    void reservesWhenWithinLimit() {
+        LimitedSale sale = saveSale(2);
+
+        savePurchase(sale.getId(), "buyer-1");
+
+        int updated = repository.reservePendingQuantity(
+                sale.getId(), new BuyerId("buyer-1"), 1, sale.getPurchaseLimit());
+
+        assertThat(updated).isEqualTo(1);
+
+        BuyerPurchase bp = repository
+                .findByLimitedSaleIdAndBuyerId(sale.getId(), new BuyerId("buyer-1"))
+                .orElseThrow();
+        assertThat(bp.getPendingQuantity()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("R2 ADR-0021 reservePendingQuantity: (확보 + 확정 + 수량)이 구매 한도를 넘으면 WHERE가 걸러 affected rows=0")
     void refusesWhenExceedsLimit() {
         LimitedSale sale = saveSale(1);
 
-        BuyerPurchase purchase = savePurchase(sale.getId(), "buyer-1");
+        savePurchase(sale.getId(), "buyer-1");
 
-        repository.reservePendingQuantity(purchase.getId(), 1, sale.getPurchaseLimit());  // pending = 1 (한도 다 씀)
+        repository.reservePendingQuantity(
+                sale.getId(), new BuyerId("buyer-1"), 1, sale.getPurchaseLimit());  // pending = 1 (한도 다 씀)
+        entityManager.clear();
 
-        int updated = repository.reservePendingQuantity(purchase.getId(), 1, sale.getPurchaseLimit());
+        int updated = repository.reservePendingQuantity(
+                sale.getId(), new BuyerId("buyer-1"), 1, sale.getPurchaseLimit());
 
         assertThat(updated).isZero();
-        assertThat(reload(purchase.getId()).getPendingQuantity()).isEqualTo(1);
+
+        BuyerPurchase bp = repository
+                .findByLimitedSaleIdAndBuyerId(sale.getId(), new BuyerId("buyer-1"))
+                .orElseThrow();
+        assertThat(bp.getPendingQuantity()).isEqualTo(1);
     }
 
     @Test
@@ -99,7 +147,8 @@ class BuyerPurchaseJpaRepositoryTest extends PersistenceAdapterTest {
 
         BuyerPurchase purchase = savePurchase(sale.getId(), "buyer-1");
 
-        repository.reservePendingQuantity(purchase.getId(), 1, sale.getPurchaseLimit());
+        repository.reservePendingQuantity(
+                sale.getId(), new BuyerId("buyer-1"), 1, sale.getPurchaseLimit());
 
         int updated = repository.confirmPayment(purchase.getId(), 1);
 
