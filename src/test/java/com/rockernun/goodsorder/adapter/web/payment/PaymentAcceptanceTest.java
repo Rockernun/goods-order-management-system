@@ -2,16 +2,20 @@ package com.rockernun.goodsorder.adapter.web.payment;
 
 import com.jayway.jsonpath.JsonPath;
 import com.rockernun.goodsorder.adapter.persistence.PersistenceAdapterTest;
+import com.rockernun.goodsorder.application.payment.port.provided.PgApprovalStatus;
+import com.rockernun.goodsorder.application.payment.port.required.ApprovePayment;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -38,6 +42,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
     @Autowired EntityManager em;
 
     @MockitoBean Clock clock;
+    @MockitoSpyBean ApprovePayment approvePayment;
 
     @BeforeEach
     void defaultClockAfterSaleStart() {
@@ -50,7 +55,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
             em.createNativeQuery("DELETE FROM payment_attempt").executeUpdate();
             em.createNativeQuery("DELETE FROM orders").executeUpdate();
             em.createNativeQuery("DELETE FROM buyer_purchase").executeUpdate();
-            em.createNativeQuery("UPDATE limited_sale SET pending_quantity = 0 WHERE id = 1").executeUpdate();
+            em.createNativeQuery("UPDATE limited_sale SET pending_quantity = 0, confirmed_quantity = 0 WHERE id = 1").executeUpdate();
 
             return null;
         });
@@ -143,6 +148,90 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                             .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("ORDER_NOT_PENDING_PAYMENT"));
+        }
+    }
+
+    @Nested
+    class AC_2_5_PG_승인_경로 {
+
+        @Test
+        @DisplayName("AC-2.5·AC-2.6 PG 승인: 주문 PAID, pending→confirmed 이동 (한정 판매·구매 현황 모두)")
+        void approvedByPg() throws Exception {
+            long orderId = placeOrderAs("buyer-approve");
+
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-approve")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.paymentAttemptId").exists())
+                    .andExpect(jsonPath("$.pgApprovalStatus").value("APPROVED"))
+                    .andExpect(jsonPath("$.orderStatus").value("PAID"));
+
+            tx.execute(s -> {
+                // R5: 주문은 PAID.
+                String orderStatus = (String) em.createNativeQuery(
+                                "SELECT status FROM orders WHERE id = :id")
+                        .setParameter("id", orderId)
+                        .getSingleResult();
+                assertThat(orderStatus).isEqualTo("PAID");
+
+                // 결제 시도: APPROVED, pgTransactionId NOT NULL, payment_amount = 30_000 × 1 = 30_000 (AC-2.4).
+                Object[] paRow = (Object[]) em.createNativeQuery(
+                                "SELECT status, pg_transaction_id, payment_amount FROM payment_attempt WHERE order_id = :id")
+                        .setParameter("id", orderId)
+                        .getSingleResult();
+                assertThat((String) paRow[0]).isEqualTo("APPROVED");
+                assertThat((String) paRow[1]).isNotBlank().startsWith("PG-");
+                assertThat(((Number) paRow[2]).longValue()).isEqualTo(30_000L);
+
+                // R8: 한정 판매의 pending→confirmed 이동.
+                Object[] saleRow = (Object[]) em.createNativeQuery(
+                                "SELECT pending_quantity, confirmed_quantity FROM limited_sale WHERE id = 1")
+                        .getSingleResult();
+                assertThat(((Number) saleRow[0]).intValue()).as("Sale.pending 0").isZero();
+                assertThat(((Number) saleRow[1]).intValue()).as("Sale.confirmed 1").isEqualTo(1);
+
+                // R8: 구매 현황의 pending→confirmed 이동.
+                Object[] bpRow = (Object[]) em.createNativeQuery(
+                                "SELECT pending_quantity, confirmed_quantity FROM buyer_purchase WHERE buyer_id = 'buyer-approve'")
+                        .getSingleResult();
+                assertThat(((Number) bpRow[0]).intValue()).as("BP.pending 0").isZero();
+                assertThat(((Number) bpRow[1]).intValue()).as("BP.confirmed 1").isEqualTo(1);
+
+                return null;
+            });
+        }
+    }
+
+    @Nested
+    class AC_2_10_PG가_받는_금액 {
+
+        @Test
+        @DisplayName("AC-2.10 PG 포트에 전달된 amount = 결제 시도의 결제 금액 (= salePrice × orderQuantity)")
+        void pgReceivesPaymentAttemptAmount() throws Exception {
+            long orderId = placeOrderAs("buyer-ac210");
+
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-ac210")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
+                    .andExpect(status().isOk());
+
+            ArgumentCaptor<Long> amountCaptor = ArgumentCaptor.forClass(Long.class);
+            org.mockito.Mockito.verify(approvePayment)
+                    .approve(org.mockito.ArgumentMatchers.anyLong(),
+                            amountCaptor.capture(),
+                            org.mockito.ArgumentMatchers.eq(PgApprovalStatus.APPROVED));
+
+            // 결제 시도의 payment_amount도 함께 확인한다(AC-2.4: 주문 시점 가격 × 수량).
+            long paAmount = ((Number) em.createNativeQuery(
+                            "SELECT payment_amount FROM payment_attempt WHERE order_id = :id")
+                    .setParameter("id", orderId)
+                    .getSingleResult()).longValue();
+
+            assertThat(paAmount).as("AC-2.4 결제 금액 = 30_000 × 1").isEqualTo(30_000L);
+            assertThat(amountCaptor.getValue()).as("AC-2.10 PG가 받은 amount = 결제 시도의 payment_amount").isEqualTo(paAmount);
         }
     }
 
