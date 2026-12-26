@@ -145,4 +145,64 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                     .andExpect(jsonPath("$.code").value("ORDER_NOT_PENDING_PAYMENT"));
         }
     }
+
+    @Nested
+    class AC_2_7_PG_거절_경로 {
+
+        @Test
+        @DisplayName("AC-2.7 PG가 거절하면 주문은 PENDING_PAYMENT 그대로, 결제 시도만 DECLINED, 수량 변화 없음")
+        void declinedByPg() throws Exception {
+            long orderId = placeOrderAs("buyer-decline");
+
+            // 요청 전 시드/주문 수량 확인: pending=1, confirmed=0, BP.pending=1
+            tx.execute(s -> {
+                Object[] saleRow = (Object[]) em.createNativeQuery(
+                        "SELECT pending_quantity, confirmed_quantity FROM limited_sale WHERE id = 1")
+                        .getSingleResult();
+
+                assertThat(((Number) saleRow[0]).intValue()).isEqualTo(1);
+                assertThat(((Number) saleRow[1]).intValue()).isZero();
+
+                return null;
+            });
+
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-decline")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"DECLINED\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.paymentAttemptId").exists())
+                    .andExpect(jsonPath("$.pgApprovalStatus").value("DECLINED"))
+                    .andExpect(jsonPath("$.orderStatus").value("PENDING_PAYMENT"));
+
+            tx.execute(s -> {
+                // R9: 주문은 PENDING_PAYMENT 그대로.
+                String orderStatus = (String) em.createNativeQuery(
+                        "SELECT status FROM orders WHERE id = :id")
+                        .setParameter("id", orderId)
+                        .getSingleResult();
+
+                assertThat(orderStatus).isEqualTo("PENDING_PAYMENT");
+
+                // R14: 거절된 결제 시도가 DECLINED로 남음.
+                Object[] paRow = (Object[]) em.createNativeQuery(
+                        "SELECT status, payment_amount FROM payment_attempt WHERE order_id = :id")
+                        .setParameter("id", orderId)
+                        .getSingleResult();
+
+                assertThat((String) paRow[0]).isEqualTo("DECLINED");
+                assertThat(((Number) paRow[1]).longValue()).isEqualTo(30_000L);  // AC-2.4: 30_000 × 1
+
+                // 수량 변화 없음: pending=1(주문으로 만든 값), confirmed=0.
+                Object[] saleRow = (Object[]) em.createNativeQuery(
+                        "SELECT pending_quantity, confirmed_quantity FROM limited_sale WHERE id = 1")
+                        .getSingleResult();
+
+                assertThat(((Number) saleRow[0]).intValue()).isEqualTo(1);
+                assertThat(((Number) saleRow[1]).intValue()).isZero();
+
+                return null;
+            });
+        }
+    }
 }

@@ -4,10 +4,14 @@ import com.rockernun.goodsorder.application.order.port.required.OrderStore;
 import com.rockernun.goodsorder.application.payment.port.provided.PaymentRequested;
 import com.rockernun.goodsorder.application.payment.port.provided.PgApprovalStatus;
 import com.rockernun.goodsorder.application.payment.port.provided.RequestPayment;
+import com.rockernun.goodsorder.application.payment.port.required.ApprovePayment;
+import com.rockernun.goodsorder.application.payment.port.required.PaymentApprovalResult;
 import com.rockernun.goodsorder.domain.order.Order;
 import com.rockernun.goodsorder.domain.order.OrderNotPendingPaymentException;
 import com.rockernun.goodsorder.domain.order.OrderStatus;
+import com.rockernun.goodsorder.domain.order.PaymentInProgressException;
 import com.rockernun.goodsorder.domain.shared.BuyerId;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,9 +31,19 @@ import org.springframework.transaction.annotation.Transactional;
 public class RequestPaymentService implements RequestPayment {
 
     private final OrderStore orderStore;
+    private final RequestPaymentTransaction requestPaymentTransaction;
+    private final ApprovePayment approvePayment;
+    private final ApplyPaymentTransaction applyPaymentTransaction;
 
-    public RequestPaymentService(OrderStore orderStore) {
+    public RequestPaymentService(
+            OrderStore orderStore,
+            RequestPaymentTransaction requestPaymentTransaction,
+            ApprovePayment approvePayment,
+            ApplyPaymentTransaction applyPaymentTransaction) {
         this.orderStore = orderStore;
+        this.requestPaymentTransaction = requestPaymentTransaction;
+        this.approvePayment = approvePayment;
+        this.applyPaymentTransaction = applyPaymentTransaction;
     }
 
     @Override
@@ -43,6 +57,23 @@ public class RequestPaymentService implements RequestPayment {
             throw new OrderNotPendingPaymentException();
         }
 
-        throw new UnsupportedOperationException("작업 6의 AC-2.* 성공 경로에서 채운다.");
+        // 1단계: 짧은 트랜잭션. version 충돌과 1213 데드락이 섞여 나올 수 있어
+        // ConcurrencyFailureException(둘의 공통 부모)을 잡아 PAYMENT_IN_PROGRESS로 바꾼다.
+        AttemptCreated attempt;
+
+        try {
+            attempt = requestPaymentTransaction.createAttempt(orderId, buyerId);
+        } catch (ConcurrencyFailureException e) {
+            throw new PaymentInProgressException();
+        }
+
+        // 2단계: 트랜잭션 밖. 주문 행에 DB 잠금이 없다(ADR-0015).
+        PaymentApprovalResult result = approvePayment.approve(
+                attempt.paymentAttemptId(), attempt.amount(), pgApprovalStatus);
+
+        // 3단계: 짧은 트랜잭션(R17).
+        OrderStatus finalStatus = applyPaymentTransaction.apply(orderId, result);
+
+        return new PaymentRequested(attempt.paymentAttemptId(), result.status(), finalStatus);
     }
 }
