@@ -2,7 +2,10 @@ package com.rockernun.goodsorder.adapter.web;
 
 import com.rockernun.goodsorder.application.order.InsufficientQuantityException;
 import com.rockernun.goodsorder.application.order.PurchaseLimitExceededException;
+import com.rockernun.goodsorder.application.payment.OrderNotFoundException;
 import com.rockernun.goodsorder.domain.order.InvalidQuantityException;
+import com.rockernun.goodsorder.domain.order.OrderNotPendingPaymentException;
+import com.rockernun.goodsorder.domain.order.PaymentInProgressException;
 import com.rockernun.goodsorder.domain.sale.SaleNotStartedException;
 import com.rockernun.goodsorder.domain.shared.BuyerIdRequiredException;
 import com.rockernun.goodsorder.domain.shared.InvalidBuyerIdException;
@@ -50,11 +53,30 @@ class ApiExceptionHandler {
         return conflict("PURCHASE_LIMIT_EXCEEDED", "구매 한도를 넘는다.");
     }
 
+    @ExceptionHandler(OrderNotFoundException.class)
+    ResponseEntity<ErrorResponse> handle(OrderNotFoundException e) {
+        return notFound("ORDER_NOT_FOUND", "주문이 없거나 다른 구매자의 주문이다.");
+    }
+
+    @ExceptionHandler(OrderNotPendingPaymentException.class)
+    ResponseEntity<ErrorResponse> handle(OrderNotPendingPaymentException e) {
+        return conflict("ORDER_NOT_PENDING_PAYMENT", "주문이 결제 대기 상태가 아니다.");
+    }
+
+    @ExceptionHandler(PaymentInProgressException.class)
+    ResponseEntity<ErrorResponse> handle(PaymentInProgressException e) {
+        return conflict("PAYMENT_IN_PROGRESS", "그 주문에 진행 중인 결제 시도가 있다.");
+    }
+
     private static ResponseEntity<ErrorResponse> bad(String code, String message) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new ErrorResponse(code, message));
     }
 
     private static ResponseEntity<ErrorResponse> conflict(String code, String message) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse(code, message));
+    }
+
+    private static ResponseEntity<ErrorResponse> notFound(String code, String message) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse(code, message));
     }
 }

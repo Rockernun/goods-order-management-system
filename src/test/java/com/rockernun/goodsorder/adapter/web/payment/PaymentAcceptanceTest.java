@@ -1,0 +1,148 @@
+package com.rockernun.goodsorder.adapter.web.payment;
+
+import com.jayway.jsonpath.JsonPath;
+import com.rockernun.goodsorder.adapter.persistence.PersistenceAdapterTest;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Clock;
+import java.time.Instant;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 결제하기 API 수용 테스트(Spec 01 목표 2). 거부 경로부터 짚는다.
+ * 시드 LimitedSale(id=1, allocated=100, purchase_limit=1, price=30_000, saleStartAt=2020-01-01Z)을 쓴다.
+ */
+@AutoConfigureMockMvc
+class PaymentAcceptanceTest extends PersistenceAdapterTest {
+
+    private static final Instant AFTER_SALE_START = Instant.parse("2027-01-01T00:00:00Z");
+
+    @Autowired MockMvc mockMvc;
+    @Autowired TransactionTemplate tx;
+    @Autowired EntityManager em;
+
+    @MockitoBean Clock clock;
+
+    @BeforeEach
+    void defaultClockAfterSaleStart() {
+        org.mockito.BDDMockito.given(clock.instant()).willReturn(AFTER_SALE_START);
+    }
+
+    @AfterEach
+    void cleanup() {
+        tx.execute(s -> {
+            em.createNativeQuery("DELETE FROM payment_attempt").executeUpdate();
+            em.createNativeQuery("DELETE FROM orders").executeUpdate();
+            em.createNativeQuery("DELETE FROM buyer_purchase").executeUpdate();
+            em.createNativeQuery("UPDATE limited_sale SET pending_quantity = 0 WHERE id = 1").executeUpdate();
+
+            return null;
+        });
+    }
+
+    /**
+     * 주문 하나를 만든 뒤 그 orderId를 돌려준다.
+     * POST /orders로 만들어 실제 주문 흐름을 그대로 쓴다.
+     */
+    private long placeOrderAs(String buyerId) throws Exception {
+        String response = mockMvc.perform(post("/orders")
+                        .header("X-Buyer-Id", buyerId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"quantity\":1}"))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        return JsonPath.parse(response).read("$.orderId", Number.class).longValue();
+    }
+
+    @Nested
+    class AC_2_2_다른_구매자 {
+
+        @Test
+        @DisplayName("AC-2.2 다른 구매자의 결제 요청은 404 ORDER_NOT_FOUND")
+        void differentBuyerIsRejected() throws Exception {
+            long orderId = placeOrderAs("buyer-a");
+
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-b")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+        }
+    }
+
+    @Nested
+    class AC_4_4_다른_구매자와_없는_주문의_응답이_같다 {
+
+        @Test
+        @DisplayName("AC-4.4 다른 구매자의 주문과 없는 주문의 응답(상태·code·메시지·body)이 완전히 같다")
+        void otherBuyerAndMissingOrderProduceSameResponse() throws Exception {
+            long otherBuyerOrderId = placeOrderAs("buyer-a");
+            long missingOrderId = 999_999L;
+
+            MvcResult other = mockMvc.perform(post("/orders/" + otherBuyerOrderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-b")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"))
+                    .andReturn();
+
+            MvcResult missing = mockMvc.perform(post("/orders/" + missingOrderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-b")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"))
+                    .andReturn();
+
+            assertThat(missing.getResponse().getStatus()).isEqualTo(other.getResponse().getStatus());
+            assertThat(missing.getResponse().getContentAsString())
+                    .as("body가 완전히 같다 (주문이 있는지를 다른 구매자에게 알리지 않는다)")
+                    .isEqualTo(other.getResponse().getContentAsString());
+        }
+    }
+
+    @Nested
+    class AC_2_1_결제_대기가_아닌_주문 {
+
+        @Test
+        @DisplayName("AC-2.1 PAID 상태의 주문에 결제 요청은 409 ORDER_NOT_PENDING_PAYMENT")
+        void paidOrderIsRejected() throws Exception {
+            long orderId = placeOrderAs("buyer-paid");
+
+            tx.execute(s -> {
+                em.createNativeQuery("UPDATE orders SET status = 'PAID' WHERE id = :id")
+                        .setParameter("id", orderId)
+                        .executeUpdate();
+                return null;
+            });
+
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-paid")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("ORDER_NOT_PENDING_PAYMENT"));
+        }
+    }
+}
