@@ -5,6 +5,10 @@ import com.rockernun.goodsorder.domain.order.Order;
 import com.rockernun.goodsorder.domain.order.PaymentAttempt;
 import com.rockernun.goodsorder.domain.shared.BuyerId;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.OptimisticLockException;
+import jakarta.persistence.PessimisticLockException;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,7 +44,17 @@ class RequestPaymentTransaction {
         // Order는 findById로 로드돼 managed 상태. cascade-persist가 flush 시점에 자식
         // PaymentAttempt를 persist한다. 명시 flush로 IDENTITY INSERT를 커밋 전에 보내
         // attempt.getId()를 세팅받는다 — 커밋 직전에 return 값을 평가하기 때문.
-        em.flush();
+        //
+        // em.flush()는 @Repository가 아닌 @Component bean의 호출이라 Spring의
+        // PersistenceExceptionTranslator가 자동으로 걸리지 않는다. flush 중 터지는 JPA 예외를
+        // 수동으로 Spring DAO의 ConcurrencyFailureException 계열로 바꿔, 호출자가 catch 범위 하나로 처리하게 한다.
+        try {
+            em.flush();
+        } catch (OptimisticLockException e) {
+            throw new OptimisticLockingFailureException("version 충돌 (payment_attempt + orders.version UPDATE)", e);
+        } catch (PessimisticLockException e) {
+            throw new CannotAcquireLockException("1213 데드락 (payment_attempt INSERT의 orders FK S 락 + version UPDATE X 락)", e);
+        }
 
         return new AttemptCreated(attempt.getId(), attempt.getPaymentAmount());
     }
