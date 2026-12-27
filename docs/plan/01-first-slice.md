@@ -1,6 +1,6 @@
 # Plan 01. 첫 슬라이스: 주문, 결제, 출고 요청
 
-`docs/plan/01-first-slice.md` · 상태: 초안 · 시작: 2026-12-17 · 고침: 2026-12-17 (AI가 고른 곳 1과 4 승인), 2026-12-18 (작업 3과 작업 5의 검증할 내용에 ArchUnit `.allowEmptyShould(true)` 벗기기 문장 추가, 작업 2에서), 2026-12-18 (작업 3·4의 만드는 것에 ADR-0018 반영), 2026-12-18 (작업 4에 `orders` 테이블 이름 메모), 2026-12-18 (작업 4에 수량 컬럼 `updatable="false"` 메모), 2026-12-19 (작업 4에 도메인 reserve·confirmPayment 제거와 값 객체 `<embeddable>` 결정), 2026-12-19 (작업 4의 검증할 내용에 R2 데드락·R8·R14·왕복 추가, R2 "행 없던 구매자"와 "동시"는 작업 5로), 2026-12-24 (작업 5의 만드는 것과 관련에 ADR-0019·0020·0021 반영), 2026-12-24 (PR #6 리뷰 반영 — UPSERT 하나를 ADR-0021의 두 트랜잭션 분리로, V4 ascii_bin, Jackson 수량 파싱, 품절 동시·Sale 실패 주입 테스트)
+`docs/plan/01-first-slice.md` · 상태: 초안 · 시작: 2026-12-17 · 고침: 2026-12-17 (AI가 고른 곳 1과 4 승인), 2026-12-18 (작업 3과 작업 5의 검증할 내용에 ArchUnit `.allowEmptyShould(true)` 벗기기 문장 추가, 작업 2에서), 2026-12-18 (작업 3·4의 만드는 것에 ADR-0018 반영), 2026-12-18 (작업 4에 `orders` 테이블 이름 메모), 2026-12-18 (작업 4에 수량 컬럼 `updatable="false"` 메모), 2026-12-19 (작업 4에 도메인 reserve·confirmPayment 제거와 값 객체 `<embeddable>` 결정), 2026-12-19 (작업 4의 검증할 내용에 R2 데드락·R8·R14·왕복 추가, R2 "행 없던 구매자"와 "동시"는 작업 5로), 2026-12-24 (작업 5의 만드는 것과 관련에 ADR-0019·0020·0021 반영), 2026-12-24 (PR #6 리뷰 반영 — UPSERT 하나를 ADR-0021의 두 트랜잭션 분리로, V4 ascii_bin, Jackson 수량 파싱, 품절 동시·Sale 실패 주입 테스트), 2026-12-27 (작업 6의 만드는 것과 검증할 내용에 ADR-0006·0014 개정·0015·0020·0021 반영 + 트랜잭션 가드 두 자리)
 
 ## 이 문서를 읽는 법
 
@@ -77,14 +77,15 @@
 
 ### 6. 결제하기 [ ]
 
-- 만드는 것: 결제 유스케이스(결제 시도 커밋 → PG 스텁 → 결제 반영, ADR-0015), PG 스텁 어댑터, 결제하기 API.
+- 만드는 것: 결제 유스케이스(ADR-0015의 세 단계 — 결제 시도 선커밋 → PG 호출 트랜잭션 밖 → 결제 반영; ADR-0014 개정 순서 "구매 현황 → 주문·시도 → 한정 판매"), PG 스텁 어댑터, 결제하기 API. 애플리케이션 포트는 `provided`와 `required`로 나눈다(ADR-0020). 유스케이스 인터페이스는 동사구(`RequestPayment`), 메서드는 짧은 동사(`request`), 구현은 `RequestPaymentService`다. `PgApprovalStatus`(APPROVED/DECLINED)는 요청 바디의 "PG 스텁이 낼 결과" 입력(Spec 01 AI가 고른 곳 13). `PaymentApprovalResult`는 record(상태 + pgTransactionId)로 묶는 "결과" 모양(`~Status`(enum)과 `~Result`(record)를 구별). 유스케이스 최상위 메서드에 `@Transactional(propagation = NEVER)` 가드. 1단계 bean 안에서 JPA 예외를 Spring DAO의 `ConcurrencyFailureException` 계열로 수동 변환해 호출자가 catch 하나로 처리하게 한다(ADR-0015; Spring의 자동 변환은 `@Repository` bean에만). HTTP 응답은 404(ORDER_NOT_FOUND, AC-2.2·4.4의 같은 응답 자리), 409(ORDER_NOT_PENDING_PAYMENT, PAYMENT_IN_PROGRESS), 200(결제 결과).
 - 검증할 내용:
-  - AC-2.1, AC-2.2, AC-2.4 ~ AC-2.10, AC-2.12, AC-2.13: 수용 테스트.
+  - AC-2.1, AC-2.2, AC-2.4 ~ AC-2.10, AC-2.12, AC-2.13: 수용 테스트. `@DisplayName`에 AC ID와 응답 상태·거부 사유 코드.
   - AC-2.3: 같은 주문에 결제 요청 10건을 동시에 보낸다. PG 스텁이 받은 승인 요청은 1건, 결제 시도는 1개, 끝난 뒤 진행 중인 결제 시도는 0개다. 주문은 결제 완료다. 나머지 9건은 PAYMENT_IN_PROGRESS 또는 ORDER_NOT_PENDING_PAYMENT다.
-  - AC-2.9: 요청 본문에 금액을 넣어도 결제 금액은 그대로다.
-  - AC-2.11: 결제 반영의 변경 하나가 실패하는 테스트용 저장소를 끼운다. 결제 시도는 요청됨, 주문은 결제 대기, 수량은 그대로다(받아들인 한계 2).
-  - AC-4.4: 다른 구매자의 주문과 없는 주문에 결제를 요청하면 응답의 상태 코드, 오류 코드, 메시지, 본문 구조가 같다.
-- 관련: Spec 01 목표 2, R6 ~ R9, R11, R13 ~ R15, R17, ADR-0006, ADR-0014, ADR-0015
+  - AC-2.9: 요청 본문에 amount·paymentAmount·price를 넣어도 결제 금액은 R11 식(구조적 보장 — `PaymentRequest`가 `pgApprovalStatus`만 받고 Spring Boot 기본으로 모르는 필드 무시).
+  - AC-2.11: 결제 반영의 변경 하나가 실패하는 테스트용 어댑터(`@MockitoSpyBean LimitedSaleStore.confirmPayment`에 `doThrow`)를 끼운다. 결제 시도는 REQUESTED, 주문은 PENDING_PAYMENT, 한정 판매·구매 현황 수량은 그대로다(받아들인 한계 2).
+  - AC-4.4: 다른 구매자의 주문과 없는 주문에 결제를 요청하면 응답의 상태 코드, 오류 코드, 메시지, 본문 구조가 같다 — `OrderNotFoundException` 하나로 매핑해 자동 보장.
+  - 트랜잭션 가드 둘: (1) 바깥 트랜잭션 안에서 `request` 호출 → `IllegalTransactionStateException`. (2) PG 포트 호출 중 `TransactionSynchronizationManager.isActualTransactionActive() == false` — `@MockitoSpyBean ApprovePayment`에 `doAnswer`.
+- 관련: Spec 01 목표 2, R5, R6 ~ R9, R11, R13 ~ R15, R17, ADR-0006, ADR-0014(개정, 결제 반영 순서 명시), ADR-0015, ADR-0019, ADR-0020, ADR-0021
 
 ### 7. 출고 요청 [ ]
 
