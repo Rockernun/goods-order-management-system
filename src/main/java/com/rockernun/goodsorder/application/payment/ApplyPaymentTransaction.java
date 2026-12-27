@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * ADR-0015의 3단계 — 결제 반영(R17). PG 결과를 받아 짧은 트랜잭션 하나에서 결제 시도 상태,
  * 주문 상태, 한정 판매·구매 현황 수량을 모두 바꾼다.
- * 승인 경로의 UPDATE 순서는 ADR-0014의 결로 "구매 현황 → 주문(cascade로 결제 시도) → 한정 판매".
+ * 승인 경로의 UPDATE 순서는 ADR-0014의 결정으로 "구매 현황 → 주문(cascade로 결제 시도) → 한정 판매".
  * 가장 붐비는 limited_sale 행의 잠금을 가장 짧게 쥔다.
  */
 @Component
