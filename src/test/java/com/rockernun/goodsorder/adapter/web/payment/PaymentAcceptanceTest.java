@@ -205,6 +205,73 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
     }
 
     @Nested
+    class AC_2_8_거절_뒤_재결제_묶음 {
+
+        @Test
+        @DisplayName("AC-2.8·2.12·2.13 거절 뒤 다시 결제: 새 결제 시도가 생기고, 거절된 시도는 지워지지 않으며, 승인 뒤 주문 PAID + 수량 이동")
+        void declinedThenApproved() throws Exception {
+            long orderId = placeOrderAs("buyer-retry");
+
+            // 첫 결제: 거절
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-retry")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"DECLINED\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.pgApprovalStatus").value("DECLINED"))
+                    .andExpect(jsonPath("$.orderStatus").value("PENDING_PAYMENT"));
+
+            // 두 번째 결제: 승인 (AC-2.8: 다시 결제할 수 있다)
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-retry")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.pgApprovalStatus").value("APPROVED"))
+                    .andExpect(jsonPath("$.orderStatus").value("PAID"));
+
+            tx.execute(s -> {
+                // AC-2.13 (R14): 거절된 결제 시도는 지워지지 않고 남는다.
+                Long declinedCount = ((Number) em.createNativeQuery(
+                                "SELECT COUNT(*) FROM payment_attempt WHERE order_id = :id AND status = 'DECLINED'")
+                        .setParameter("id", orderId)
+                        .getSingleResult()).longValue();
+                assertThat(declinedCount).as("거절된 결제 시도 유지").isEqualTo(1L);
+
+                // AC-2.12 (R13): 다시 결제하면 새 시도. 승인된 시도가 1개.
+                Long approvedCount = ((Number) em.createNativeQuery(
+                                "SELECT COUNT(*) FROM payment_attempt WHERE order_id = :id AND status = 'APPROVED'")
+                        .setParameter("id", orderId)
+                        .getSingleResult()).longValue();
+                assertThat(approvedCount).as("승인된 결제 시도 1건").isEqualTo(1L);
+
+                // 총 2개(이전 시도를 다시 쓰지 않았다).
+                Long totalCount = ((Number) em.createNativeQuery(
+                                "SELECT COUNT(*) FROM payment_attempt WHERE order_id = :id")
+                        .setParameter("id", orderId)
+                        .getSingleResult()).longValue();
+                assertThat(totalCount).as("결제 시도 총 2개").isEqualTo(2L);
+
+                // AC-2.5: 주문은 PAID.
+                String orderStatus = (String) em.createNativeQuery(
+                                "SELECT status FROM orders WHERE id = :id")
+                        .setParameter("id", orderId)
+                        .getSingleResult();
+                assertThat(orderStatus).isEqualTo("PAID");
+
+                // AC-2.6: pending→confirmed 이동 (두 번째 결제가 승인이므로).
+                Object[] saleRow = (Object[]) em.createNativeQuery(
+                                "SELECT pending_quantity, confirmed_quantity FROM limited_sale WHERE id = 1")
+                        .getSingleResult();
+                assertThat(((Number) saleRow[0]).intValue()).as("Sale.pending 0").isZero();
+                assertThat(((Number) saleRow[1]).intValue()).as("Sale.confirmed 1").isEqualTo(1);
+
+                return null;
+            });
+        }
+    }
+
+    @Nested
     class AC_2_9_요청_바디의_금액_무시 {
 
         @Test
