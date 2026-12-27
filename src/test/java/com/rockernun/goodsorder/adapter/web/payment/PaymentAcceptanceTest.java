@@ -205,6 +205,40 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
     }
 
     @Nested
+    class AC_2_9_요청_바디의_금액_무시 {
+
+        @Test
+        @DisplayName("AC-2.9 요청 바디에 amount·paymentAmount·price가 있어도 결제 금액은 주문 시점의 식(R11)으로 정해진다")
+        void bodyAmountIsIgnored() throws Exception {
+            long orderId = placeOrderAs("buyer-ac29");
+
+            // 바디에 터무니없는 금액 세 필드를 넣는다. Spring Boot 기본
+            // (spring.jackson.deserialization.fail-on-unknown-properties=false)로
+            // 모르는 필드는 무시된다. PaymentRequest는 pgApprovalStatus만 받는다.
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-ac29")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"APPROVED\","
+                                    + "\"amount\":1,"
+                                    + "\"paymentAmount\":999999999,"
+                                    + "\"price\":-500}"))
+                    .andExpect(status().isOk());
+
+            tx.execute(s -> {
+                long paAmount = ((Number) em.createNativeQuery(
+                                "SELECT payment_amount FROM payment_attempt WHERE order_id = :id")
+                        .setParameter("id", orderId)
+                        .getSingleResult()).longValue();
+
+                assertThat(paAmount)
+                        .as("바디의 1·999_999_999·-500 어느 값도 아닌, R11 식으로 계산된 30_000")
+                        .isEqualTo(30_000L);
+                return null;
+            });
+        }
+    }
+
+    @Nested
     class AC_2_10_PG가_받는_금액 {
 
         @Test
