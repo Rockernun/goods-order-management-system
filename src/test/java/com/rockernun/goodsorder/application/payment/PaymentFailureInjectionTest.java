@@ -65,9 +65,10 @@ class PaymentFailureInjectionTest extends PersistenceAdapterTest {
         OrderPlaced placed = placeOrder.place(new BuyerId("buyer-fail"), 1);
         Long orderId = placed.orderId();
 
-        // 3단계의 "구매 현황 → 주문·시도 → 한정 판매" 중 마지막 UPDATE가 실패하도록 주입.
-        // 앞 두 변경(Order PAID, BP pending→confirmed)이 완료된 상태에서 3단계 트랜잭션 롤백이
-        // 짚인다. placeOrder의 reservePendingQuantity는 그대로 real method로 돌아 주문을 만든다.
+        // 3단계의 "구매 현황 → 주문·시도(orderStore.flush()) → 한정 판매" 중 마지막 UPDATE가 실패하도록 주입.
+        // 앞 두 변경(BP pending→confirmed, Order.PAID + PaymentAttempt.APPROVED)이 flush로 이미
+        // DB에 반영된 상태에서 3단계 트랜잭션 롤백이 짚인다. placeOrder의 reservePendingQuantity는
+        // 그대로 real method로 돌아 주문을 만든다.
         doThrow(new RuntimeException("주입된 결제 반영 실패"))
                 .when(saleStore).confirmPayment(anyLong(), anyInt());
 

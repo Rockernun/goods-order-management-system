@@ -153,6 +153,20 @@ class PaymentConcurrencyTest extends PersistenceAdapterTest {
 
             assertThat(orderStatus).as("주문 PAID").isEqualTo(OrderStatus.PAID.name());
 
+            Object[] saleRow = (Object[]) em.createNativeQuery(
+                            "SELECT pending_quantity, confirmed_quantity FROM limited_sale WHERE id = 1")
+                    .getSingleResult();
+
+            assertThat(((Number) saleRow[0]).intValue()).as("Sale.pending 0").isZero();
+            assertThat(((Number) saleRow[1]).intValue()).as("Sale.confirmed 1").isEqualTo(1);
+
+            Object[] bpRow = (Object[]) em.createNativeQuery(
+                            "SELECT pending_quantity, confirmed_quantity FROM buyer_purchase WHERE buyer_id = 'buyer-concurrent'")
+                    .getSingleResult();
+
+            assertThat(((Number) bpRow[0]).intValue()).as("BP.pending 0").isZero();
+            assertThat(((Number) bpRow[1]).intValue()).as("BP.confirmed 1").isEqualTo(1);
+
             return null;
         });
     }

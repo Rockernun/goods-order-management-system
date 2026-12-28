@@ -24,4 +24,9 @@ class OrderStoreJpaAdapter implements OrderStore {
     public Optional<Order> findById(Long id) {
         return jpa.findById(id);
     }
+
+    @Override
+    public void flush() {
+        jpa.flush();
+    }
 }

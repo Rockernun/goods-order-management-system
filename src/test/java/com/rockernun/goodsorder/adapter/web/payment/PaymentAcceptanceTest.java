@@ -79,6 +79,48 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
     }
 
     @Nested
+    class AC_1_1_1_10_구매자_ID_헤더_결제 {
+
+        @Test
+        @DisplayName("AC-1.1 결제 API에 X-Buyer-Id 헤더 없음 → 400 BUYER_ID_REQUIRED")
+        void missingHeaderIsRejected() throws Exception {
+            long orderId = placeOrderAs("buyer-h");
+
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("BUYER_ID_REQUIRED"));
+        }
+
+        @Test
+        @DisplayName("AC-1.1 X-Buyer-Id 공백만 → 400 BUYER_ID_REQUIRED")
+        void whitespaceHeaderIsRejected() throws Exception {
+            long orderId = placeOrderAs("buyer-w");
+
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "   ")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("BUYER_ID_REQUIRED"));
+        }
+
+        @Test
+        @DisplayName("AC-1.10 X-Buyer-Id 형식 불량(언더스코어 포함) → 400 INVALID_BUYER_ID")
+        void invalidCharactersInHeader() throws Exception {
+            long orderId = placeOrderAs("buyer-f");
+
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "buyer_bad")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_BUYER_ID"));
+        }
+    }
+
+    @Nested
     class AC_2_2_다른_구매자 {
 
         @Test
@@ -300,6 +342,48 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                 assertThat(paAmount)
                         .as("바디의 1·999_999_999·-500 어느 값도 아닌, R11 식으로 계산된 30_000")
                         .isEqualTo(30_000L);
+                return null;
+            });
+        }
+
+        @Test
+        @DisplayName("AC-2.9 요청 바디가 {}이면 400, 결제 시도는 0건 (null 암묵 → DECLINED 결제 시도로 가는 실수를 막는다)")
+        void emptyBodyIsRejected() throws Exception {
+            long orderId = placeOrderAs("buyer-empty-body");
+
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-empty-body")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isBadRequest());
+
+            tx.execute(s -> {
+                Long count = ((Number) em.createNativeQuery(
+                                "SELECT COUNT(*) FROM payment_attempt WHERE order_id = :id")
+                        .setParameter("id", orderId)
+                        .getSingleResult()).longValue();
+                assertThat(count).as("결제 시도 0건").isZero();
+                return null;
+            });
+        }
+
+        @Test
+        @DisplayName("AC-2.9 pgApprovalStatus가 null이면 400, 결제 시도는 0건")
+        void nullPgApprovalStatusIsRejected() throws Exception {
+            long orderId = placeOrderAs("buyer-null-pg");
+
+            mockMvc.perform(post("/orders/" + orderId + "/payments")
+                            .header("X-Buyer-Id", "buyer-null-pg")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"pgApprovalStatus\":null}"))
+                    .andExpect(status().isBadRequest());
+
+            tx.execute(s -> {
+                Long count = ((Number) em.createNativeQuery(
+                                "SELECT COUNT(*) FROM payment_attempt WHERE order_id = :id")
+                        .setParameter("id", orderId)
+                        .getSingleResult()).longValue();
+                assertThat(count).as("결제 시도 0건").isZero();
                 return null;
             });
         }
