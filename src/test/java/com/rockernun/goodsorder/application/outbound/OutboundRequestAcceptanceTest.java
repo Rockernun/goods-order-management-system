@@ -3,6 +3,7 @@ package com.rockernun.goodsorder.application.outbound;
 import com.jayway.jsonpath.JsonPath;
 import com.rockernun.goodsorder.adapter.persistence.PersistenceAdapterTest;
 import com.rockernun.goodsorder.application.order.port.required.LimitedSaleStore;
+import com.rockernun.goodsorder.application.order.port.required.OrderStore;
 import com.rockernun.goodsorder.application.outbound.port.provided.RequestOutbound;
 import com.rockernun.goodsorder.application.outbound.port.required.AcceptOutbound;
 import com.rockernun.goodsorder.domain.order.OrderStatus;
@@ -34,6 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -67,6 +69,7 @@ class OutboundRequestAcceptanceTest extends PersistenceAdapterTest {
     @MockitoSpyBean AcceptOutbound acceptOutbound;
     @MockitoSpyBean MarkOutboundRequestedTransaction markOutboundRequestedTransaction;
     @MockitoSpyBean LimitedSaleStore saleStore;
+    @MockitoSpyBean OrderStore orderStore;
 
     @BeforeEach
     void defaultClockAfterSaleStart() {
@@ -127,7 +130,7 @@ class OutboundRequestAcceptanceTest extends PersistenceAdapterTest {
                         .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
                 .andExpect(status().isOk());
 
-        verify(acceptOutbound, Mockito.times(1)).accept(eq(orderId), anyString(), anyInt());
+        verify(acceptOutbound, Mockito.times(1)).accept(orderId, "SKU-001", 1);
         assertThat(observed.get())
                 .as("WMS 호출 순간 orders가 이미 PAID로 커밋됐다 (ADR-0016의 '결제 반영이 커밋된 뒤')")
                 .isEqualTo("PAID");
@@ -149,21 +152,24 @@ class OutboundRequestAcceptanceTest extends PersistenceAdapterTest {
 
     @Test
     @DisplayName("AC-3.2 (b) 결제 반영이 실패하는 결제는 AcceptOutbound.accept가 호출되지 않는다 (confirmPayment doThrow)")
-    void applyPaymentFailureDoesNotCallWms() throws Exception {
-        long orderId = placeOrderAs("buyer-32b");
+    void applyPaymentFailureDoesNotCallWms() {
+        long orderId;
+        try {
+            orderId = placeOrderAs("buyer-32b");
+        } catch (Exception e) {
+            throw new AssertionError("placeOrder 실패", e);
+        }
 
         doThrow(new RuntimeException("sale confirmPayment 실패 주입"))
                 .when(saleStore).confirmPayment(anyLong(), anyInt());
 
-        // 결제 반영이 실패하므로 결제 API 호출은 예외로 올라온다 — 이 테스트의 관심은 WMS 호출 여부뿐.
-        try {
-            mockMvc.perform(post("/orders/" + orderId + "/payments")
-                            .header("X-Buyer-Id", "buyer-32b")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"pgApprovalStatus\":\"APPROVED\"}"));
-        } catch (Exception ignored) {
-            // MockMvc가 ServletException으로 재던진다 — 결제 반영 실패 자체는 이 테스트의 관심 밖.
-        }
+        // 결제 반영이 실패하므로 결제 API 호출은 ServletException으로 재던져진다. 그 rootCause가
+        // 우리가 주입한 예외인 걸 명시적으로 짚는다 — "다른 실패로 스치듯 지나가 verify가 통과하는 사고" 방지.
+        assertThatThrownBy(() -> mockMvc.perform(post("/orders/" + orderId + "/payments")
+                        .header("X-Buyer-Id", "buyer-32b")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"pgApprovalStatus\":\"APPROVED\"}")))
+                .hasRootCauseMessage("sale confirmPayment 실패 주입");
 
         verify(acceptOutbound, never()).accept(anyLong(), anyString(), anyInt());
     }
@@ -280,6 +286,50 @@ class OutboundRequestAcceptanceTest extends PersistenceAdapterTest {
         assertThat(output.getAll())
                 .contains("출고 요청은 접수됐지만 주문 상태를 바꾸지 못했다")
                 .contains("orderId=" + orderId);
+    }
+
+    @Test
+    @DisplayName("AC-3.4·AC-3.5 결제 반영 커밋 뒤 RequestOutbound 안의 주문 재로드가 실패해도 결제 응답은 200 APPROVED + orderStatus PAID, DB PAID, 로그에 '출고 요청 실패'와 orderId (ADR-0016)")
+    void orderReloadFailureAfterCommitKeepsPaidAndLogs(CapturedOutput output) throws Exception {
+        long orderId = placeOrderAs("buyer-reload");
+        AtomicBoolean afterApply = new AtomicBoolean(false);
+
+        // orderStore.findById는 1단계·3단계에서도 불린다. 결제 반영이 끝난(saleStore.confirmPayment 호출) 뒤부터만
+        // RequestOutboundService의 재로드가 실패하도록 플래그로 분기한다.
+        doAnswer(invocation -> {
+            if (afterApply.get()) {
+                throw new RuntimeException("주문 재로드 실패 주입");
+            }
+            return invocation.callRealMethod();
+        }).when(orderStore).findById(orderId);
+
+        doAnswer(invocation -> {
+            int result = (int) invocation.callRealMethod();
+            afterApply.set(true);
+            return result;
+        }).when(saleStore).confirmPayment(anyLong(), anyInt());
+
+        mockMvc.perform(post("/orders/" + orderId + "/payments")
+                        .header("X-Buyer-Id", "buyer-reload")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"pgApprovalStatus\":\"APPROVED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pgApprovalStatus").value("APPROVED"))
+                .andExpect(jsonPath("$.orderStatus").value("PAID"));
+
+        tx.execute(s -> {
+            String orderStatus = (String) em.createNativeQuery(
+                            "SELECT status FROM orders WHERE id = :id")
+                    .setParameter("id", orderId)
+                    .getSingleResult();
+            assertThat(orderStatus).isEqualTo("PAID");
+            return null;
+        });
+
+        assertThat(output.getAll())
+                .contains("출고 요청 실패")
+                .contains("orderId=" + orderId)
+                .contains("주문 재로드 실패 주입");
     }
 
     @Test

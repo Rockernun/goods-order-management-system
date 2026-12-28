@@ -16,6 +16,6 @@ class WmsStubAdapter implements AcceptOutbound {
 
     @Override
     public void accept(Long orderId, String sku, int orderQuantity) {
-        // 언제나 접수. 다음 슬라이스에서 실제 WMS 호출로 교체(ADR-0001, H5).
+        // 언제나 접수. 슬라이스 3에서 Kafka 어댑터로 바꾼다(H5). 실제 WMS 연동은 Spec 01 L131의 범위 밖.
     }
 }

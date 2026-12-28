@@ -77,8 +77,9 @@ public class RequestPaymentService implements RequestPayment {
         }
 
         // 결제 반영이 PAID로 끝나면 출고 요청까지 흘려 보낸다(ADR-0016). 호출은 결제 반영 try 밖에서
-        // 한다 — 안에 두면 출고 쪽 예외가 "결제 반영 실패" 로그로 잘못 찍힌다. RequestOutboundService
-        // 자체가 WMS·mark 실패를 로그로 바꿔 삼키므로 여기까지 올라오는 예외는 기본 흐름에 없다.
+        // 한다 — 안에 두면 출고 쪽 예외가 "결제 반영 실패" 로그로 잘못 찍힌다. RequestOutboundService가
+        // 주문을 다시 읽지 못한 경우를 포함해 출고 흐름의 RuntimeException을 두 catch(WMS 자리, mark 자리)로
+        // 잡아 PAID 반환 + 로그로 바꾸므로, 결제는 이미 커밋된 상태에서 응답이 500으로 올라가지 않는다.
         if (finalStatus == OrderStatus.PAID) {
             finalStatus = requestOutbound.request(orderId);
         }

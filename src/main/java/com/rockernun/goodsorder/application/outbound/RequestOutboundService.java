@@ -23,7 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * 성공 흐름: WMS 호출(접수) → mark(짧은 트랜잭션에서 OUTBOUND_REQUESTED) → OUTBOUND_REQUESTED 반환.
  * 두 자리의 실패를 분리해 잡는다:
- *   (1) WMS 호출 실패 — "출고 요청 실패" 로그 + PAID 반환.
+ *   (1) WMS 호출 실패 **또는 그 앞의 주문·한정 판매 재로드 실패** — "출고 요청 실패" 로그 + PAID 반환.
+ *       재로드도 같은 try에 둔다 — 결제는 이미 커밋됐으므로 재로드 실패가 결제 응답까지 500으로
+ *       올라가서는 안 된다(ADR-0016).
  *   (2) 접수 성공 + mark 실패 — "출고 요청은 접수됐지만 주문 상태를 바꾸지 못했다" 로그 +
  *       PAID 반환(Spec 01 받아들인 한계 1: 출고 요청은 갔지만 주문은 PAID).
  * 어느 쪽이든 결제 응답은 200 APPROVED를 그대로 유지한다 — 결제는 이미 커밋됐다.
@@ -52,12 +54,11 @@ public class RequestOutboundService implements RequestOutbound {
     @Override
     @Transactional(propagation = Propagation.NEVER)
     public OrderStatus request(Long orderId) {
-        Order order = orderStore.findById(orderId).orElseThrow();
-        if (order.getStatus() != OrderStatus.PAID) {
-            return order.getStatus();
-        }
-
         try {
+            Order order = orderStore.findById(orderId).orElseThrow();
+            if (order.getStatus() != OrderStatus.PAID) {
+                return order.getStatus();
+            }
             LimitedSale sale = limitedSaleStore.findById(order.getLimitedSaleId()).orElseThrow();
             acceptOutbound.accept(orderId, sale.getProduct().getSku(), order.getOrderQuantity());
         } catch (RuntimeException e) {
