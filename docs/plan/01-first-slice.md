@@ -75,7 +75,7 @@
   - application 패키지에 첫 클래스가 생기면 `ArchitectureTest`에서 `that` 절이 `com.rockernun.goodsorder.application..`인 규칙(`@DisplayName`이 `ADR-0007 application은 adapter를 모른다`)에서 `.allowEmptyShould(true)`를 지운다. 작업 5보다 일찍 application이 채워지면 그 작업에서 벗긴다. 지운 뒤 이 규칙이 그대로 초록인지 확인한다.
 - 관련: Spec 01 목표 1, R1, R2, R16, ADR-0007, ADR-0013, ADR-0014, ADR-0019, ADR-0020, ADR-0021
 
-### 6. 결제하기 [ ]
+### 6. 결제하기 [x]
 
 - 만드는 것: 결제 유스케이스(ADR-0015의 세 단계 — 결제 시도 선커밋 → PG 호출 트랜잭션 밖 → 결제 반영; ADR-0014 개정 순서 "구매 현황 → 주문·시도 → 한정 판매"), PG 스텁 어댑터, 결제하기 API. 애플리케이션 포트는 `provided`와 `required`로 나눈다(ADR-0020). 유스케이스 인터페이스는 동사구(`RequestPayment`), 메서드는 짧은 동사(`request`), 구현은 `RequestPaymentService`다. `PgApprovalStatus`(APPROVED/DECLINED)는 요청 바디의 "PG 스텁이 낼 결과" 입력(Spec 01 AI가 고른 곳 13). `PaymentApprovalResult`는 record(상태 + pgTransactionId)로 묶는 "결과" 모양(`~Status`(enum)과 `~Result`(record)를 구별). 유스케이스 최상위 메서드에 `@Transactional(propagation = NEVER)` 가드. `OrderStore.flush()` 포트를 거쳐 Spring Data 리포지토리 프록시의 자동 예외 변환(JPA 예외 → Spring DAO의 `ConcurrencyFailureException` 계열, 1205·1213·version 충돌 포함)을 받는다. `save(managed entity)`는 SQL을 안 보내므로 `orderStore.flush()`로 UPDATE·INSERT를 짚는 자리에 명시 호출한다. HTTP 응답은 404(ORDER_NOT_FOUND, AC-2.2·4.4의 같은 응답 자리), 409(ORDER_NOT_PENDING_PAYMENT, PAYMENT_IN_PROGRESS), 200(결제 결과), 400(헤더·바디 입력 검증).
 - 검증할 내용:
