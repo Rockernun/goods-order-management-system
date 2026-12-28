@@ -1,6 +1,6 @@
 # ADR-0015. 결제 시도는 요청마다 새로 만들고, 먼저 커밋한 뒤 PG를 부른다
 
-`docs/adr/0015-payment-attempt.md` · 상태: 채택 · 2026-12-17 · 근거: 결정 14, 결정 16 · 고침: 2026-12-19 (낙관적/비관적 락의 결정과 버린 대안 상세화), 2026-12-26 (1단계 커밋 실패의 catch 대상을 ConcurrencyFailureException으로 — version 충돌과 1213이 섞여 나오는 것을 반영)
+`docs/adr/0015-payment-attempt.md` · 상태: 채택 · 2026-12-17 · 근거: 결정 14, 결정 16 · 고침: 2026-12-19 (낙관적/비관적 락의 결정과 버린 대안 상세화), 2026-12-26 (1단계 커밋 실패의 catch 대상을 ConcurrencyFailureException으로 — version 충돌과 1213이 섞여 나오는 것을 반영), 2026-12-28 (1단계는 결제 시도 ID를 받으려고 **flush**에서 충돌을 본다는 사실로 교정 + 1205 타임아웃 포함 + Spring Data 프록시의 자동 변환)
 
 ## 맥락
 
@@ -25,7 +25,7 @@
 
 - 시스템은 진행 중인 결제 시도마다 PG 승인을 한 번만 요청한다. 동시 결제 요청이 PG를 두 번 부르지 않는다.
 - PG 호출 동안 그 주문 행에 DB 잠금이 없다. 한정 판매의 핫한 주문에서도 Connection과 lock 자원이 PG 응답 시간만큼 묶이지 않는다.
-- 1단계 커밋이 `ConcurrencyFailureException`으로 실패한 요청은 응용 레이어가 잡아 PAYMENT_IN_PROGRESS로 바꿔 반환한다. 이 변환 책임이 응용 레이어에 생긴다. `ConcurrencyFailureException`을 catch 대상으로 쓰는 이유: 같은 주문의 동시 결제에서 1단계 안에 version 충돌(`OptimisticLockingFailureException`)과 1213 데드락(`CannotAcquireLockException`, FK 때문에 payment_attempt INSERT가 orders 행에 S 락을 걸고 version UPDATE가 X 락을 요구해서 발생)이 **섞여 나온다**. 둘의 공통 부모인 `ConcurrencyFailureException`을 잡아 "동시성 충돌 = PAYMENT_IN_PROGRESS"로 일괄 설명한다. version UPDATE는 커밋 시점에 나가므로 1단계 빈 안의 try-catch로는 잡히지 않고, 유스케이스 서비스에서 잡아야 한다.
+- 1단계의 **flush**에서 version 충돌(`OptimisticLockingFailureException`), 1213 데드락(`CannotAcquireLockException` — FK 때문에 payment_attempt INSERT가 orders 행에 S 락을 걸고 version UPDATE가 X 락을 요구해서 발생), 1205 타임아웃(`PessimisticLockingFailureException`) 셋이 섞여 나온다. 셋의 공통 부모가 `ConcurrencyFailureException`. 1단계 빈은 결제 시도 ID를 받으려고 커밋 전에 `orderStore.flush()`를 명시 호출하는데, 그 flush에서 **Spring Data 리포지토리 프록시**가 JPA 예외를 Spring DAO로 자동 변환해 올려 보낸다. 응용 레이어 서비스가 그 공통 부모로 catch해 PAYMENT_IN_PROGRESS로 바꿔 반환한다.
 - 3단계가 실패하면 결제 시도는 요청됨으로 남는다. R7이 그 주문의 새 결제를 막으므로 이중 결제는 생기지 않는다. 슬라이스 3에서 PG에 다시 조회해 푼다.
 - 주문에는 결제 시도 목록이 쌓인다.
 

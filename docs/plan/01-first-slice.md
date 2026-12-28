@@ -77,7 +77,7 @@
 
 ### 6. 결제하기 [ ]
 
-- 만드는 것: 결제 유스케이스(ADR-0015의 세 단계 — 결제 시도 선커밋 → PG 호출 트랜잭션 밖 → 결제 반영; ADR-0014 개정 순서 "구매 현황 → 주문·시도 → 한정 판매"), PG 스텁 어댑터, 결제하기 API. 애플리케이션 포트는 `provided`와 `required`로 나눈다(ADR-0020). 유스케이스 인터페이스는 동사구(`RequestPayment`), 메서드는 짧은 동사(`request`), 구현은 `RequestPaymentService`다. `PgApprovalStatus`(APPROVED/DECLINED)는 요청 바디의 "PG 스텁이 낼 결과" 입력(Spec 01 AI가 고른 곳 13). `PaymentApprovalResult`는 record(상태 + pgTransactionId)로 묶는 "결과" 모양(`~Status`(enum)과 `~Result`(record)를 구별). 유스케이스 최상위 메서드에 `@Transactional(propagation = NEVER)` 가드. 1단계 bean 안에서 JPA 예외를 Spring DAO의 `ConcurrencyFailureException` 계열로 수동 변환해 호출자가 catch 하나로 처리하게 한다(ADR-0015; Spring의 자동 변환은 `@Repository` bean에만). HTTP 응답은 404(ORDER_NOT_FOUND, AC-2.2·4.4의 같은 응답 자리), 409(ORDER_NOT_PENDING_PAYMENT, PAYMENT_IN_PROGRESS), 200(결제 결과).
+- 만드는 것: 결제 유스케이스(ADR-0015의 세 단계 — 결제 시도 선커밋 → PG 호출 트랜잭션 밖 → 결제 반영; ADR-0014 개정 순서 "구매 현황 → 주문·시도 → 한정 판매"), PG 스텁 어댑터, 결제하기 API. 애플리케이션 포트는 `provided`와 `required`로 나눈다(ADR-0020). 유스케이스 인터페이스는 동사구(`RequestPayment`), 메서드는 짧은 동사(`request`), 구현은 `RequestPaymentService`다. `PgApprovalStatus`(APPROVED/DECLINED)는 요청 바디의 "PG 스텁이 낼 결과" 입력(Spec 01 AI가 고른 곳 13). `PaymentApprovalResult`는 record(상태 + pgTransactionId)로 묶는 "결과" 모양(`~Status`(enum)과 `~Result`(record)를 구별). 유스케이스 최상위 메서드에 `@Transactional(propagation = NEVER)` 가드. `OrderStore.flush()` 포트를 거쳐 Spring Data 리포지토리 프록시의 자동 예외 변환(JPA 예외 → Spring DAO의 `ConcurrencyFailureException` 계열, 1205·1213·version 충돌 포함)을 받는다. `save(managed entity)`는 SQL을 안 보내므로 `orderStore.flush()`로 UPDATE·INSERT를 짚는 자리에 명시 호출한다. HTTP 응답은 404(ORDER_NOT_FOUND, AC-2.2·4.4의 같은 응답 자리), 409(ORDER_NOT_PENDING_PAYMENT, PAYMENT_IN_PROGRESS), 200(결제 결과), 400(헤더·바디 입력 검증).
 - 검증할 내용:
   - AC-2.1, AC-2.2, AC-2.4 ~ AC-2.10, AC-2.12, AC-2.13: 수용 테스트. `@DisplayName`에 AC ID와 응답 상태·거부 사유 코드.
   - AC-2.3: 같은 주문에 결제 요청 10건을 동시에 보낸다. PG 스텁이 받은 승인 요청은 1건, 결제 시도는 1개, 끝난 뒤 진행 중인 결제 시도는 0개다. 주문은 결제 완료다. 나머지 9건은 PAYMENT_IN_PROGRESS 또는 ORDER_NOT_PENDING_PAYMENT다.
@@ -85,6 +85,10 @@
   - AC-2.11: 결제 반영의 변경 하나가 실패하는 테스트용 어댑터(`@MockitoSpyBean LimitedSaleStore.confirmPayment`에 `doThrow`)를 끼운다. 결제 시도는 REQUESTED, 주문은 PENDING_PAYMENT, 한정 판매·구매 현황 수량은 그대로다(받아들인 한계 2).
   - AC-4.4: 다른 구매자의 주문과 없는 주문에 결제를 요청하면 응답의 상태 코드, 오류 코드, 메시지, 본문 구조가 같다 — `OrderNotFoundException` 하나로 매핑해 자동 보장.
   - 트랜잭션 가드 둘: (1) 바깥 트랜잭션 안에서 `request` 호출 → `IllegalTransactionStateException`. (2) PG 포트 호출 중 `TransactionSynchronizationManager.isActualTransactionActive() == false` — `@MockitoSpyBean ApprovePayment`에 `doAnswer`.
+  - SQL 순서 짚기: `saleStore.confirmPayment` 호출 순간 별도 커넥션의 `SELECT ... FOR UPDATE NOWAIT`가 MySQL 3572로 실패 — orders 행이 이미 X lock. `orderStore.flush()`가 Order·PaymentAttempt UPDATE·INSERT를 먼저 보낸 자리를 짚는다.
+  - AC-1.1·AC-1.10 결제 API: X-Buyer-Id 헤더 없음/공백/형식 불량은 각각 400 BUYER_ID_REQUIRED 또는 INVALID_BUYER_ID(Spec 01 L45가 결제하기도 포함).
+  - AC-2.9 보강: 바디가 `{}`이거나 `pgApprovalStatus`가 null이면 400 + 결제 시도 0건. `PaymentRequest`의 compact constructor가 null을 거부.
+  - ArchUnit 규칙 하나 추가: application은 `jakarta.persistence`를 모른다.
 - 관련: Spec 01 목표 2, R5, R6 ~ R9, R11, R13 ~ R15, R17, ADR-0006, ADR-0014(개정, 결제 반영 순서 명시), ADR-0015, ADR-0019, ADR-0020, ADR-0021
 
 ### 7. 출고 요청 [ ]
