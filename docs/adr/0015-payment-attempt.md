@@ -1,6 +1,6 @@
 # ADR-0015. 결제 시도는 요청마다 새로 만들고, 먼저 커밋한 뒤 PG를 부른다
 
-`docs/adr/0015-payment-attempt.md` · 상태: 채택 · 2026-12-17 · 근거: 결정 14, 결정 16 · 고침: 2026-12-19 (낙관적/비관적 락의 결정과 버린 대안 상세화), 2026-12-26 (1단계 커밋 실패의 catch 대상을 ConcurrencyFailureException으로 — version 충돌과 1213이 섞여 나오는 것을 반영), 2026-12-28 (1단계는 결제 시도 ID를 받으려고 **flush**에서 충돌을 본다는 사실로 교정 + 1205 타임아웃도 CannotAcquireLockException으로 묶음 + Spring Data 프록시의 자동 변환 + 버린 대안 "실패한 결제 시도로 PG 재호출" 추가)
+`docs/adr/0015-payment-attempt.md` · 상태: 채택 · 2026-12-17 · 근거: 결정 14, 결정 16 · 고침: 2026-12-19 (낙관적/비관적 락의 결정과 버린 대안 상세화), 2026-12-26 (1단계 커밋 실패의 catch 대상을 ConcurrencyFailureException으로 — version 충돌과 1213이 섞여 나오는 것을 반영), 2026-12-28 (1단계는 결제 시도 ID를 받으려고 **flush**에서 충돌을 본다는 사실로 교정 + 1205 타임아웃도 CannotAcquireLockException으로 묶음 + Spring Data 프록시의 자동 변환 + 버린 대안 "실패한 결제 시도로 PG 재호출" 추가), 2026-12-28 (1213과 1205의 원인을 분리 — 1213은 두 결제가 orders 행에 S 락을 함께 건 채 서로 X 락을 기다려서, 1205는 orders 행의 락을 innodb_lock_wait_timeout(기본 50초)보다 오래 기다려서 난다; L28의 "섞여 나온다"를 "나올 수 있다"로)
 
 ## 맥락
 
@@ -25,7 +25,7 @@
 
 - 시스템은 진행 중인 결제 시도마다 PG 승인을 한 번만 요청한다. 동시 결제 요청이 PG를 두 번 부르지 않는다.
 - PG 호출 동안 그 주문 행에 DB 잠금이 없다. 한정 판매의 핫한 주문에서도 Connection과 lock 자원이 PG 응답 시간만큼 묶이지 않는다.
-- 1단계의 **flush**에서 version 충돌(`OptimisticLockingFailureException`), 1213 데드락과 1205 타임아웃(둘 다 `CannotAcquireLockException` — payment_attempt FK로 orders에 S 락을 걸고 version UPDATE가 X 락을 요구해 발생) 셋이 섞여 나온다. 셋의 공통 부모가 `ConcurrencyFailureException`. 1단계 빈은 결제 시도 ID를 받으려고 커밋 전에 `orderStore.flush()`를 명시 호출하는데, 그 flush에서 **Spring Data 리포지토리 프록시**가 JPA 예외를 Spring DAO로 자동 변환해 올려 보낸다. 응용 레이어 서비스가 그 공통 부모로 catch해 PAYMENT_IN_PROGRESS로 바꿔 반환한다.
+- 1단계의 **flush**에서 version 충돌(`OptimisticLockingFailureException`), 1213 데드락, 1205 타임아웃 셋이 나올 수 있다. **1213**은 두 결제가 `payment_attempt` FK로 `orders` 행에 S 락을 함께 건 채, 서로 version UPDATE의 X 락을 기다려서 난다. **1205**는 `orders` 행의 락을 `innodb_lock_wait_timeout`(기본 50초)보다 오래 기다려서 난다. 1213과 1205는 Spring DAO가 둘 다 `CannotAcquireLockException`으로 번역한다. 셋의 공통 부모가 `ConcurrencyFailureException`. 1단계 빈은 결제 시도 ID를 받으려고 커밋 전에 `orderStore.flush()`를 명시 호출하는데, 그 flush에서 **Spring Data 리포지토리 프록시**가 JPA 예외를 Spring DAO로 자동 변환해 올려 보낸다. 응용 레이어 서비스가 그 공통 부모로 catch해 PAYMENT_IN_PROGRESS로 바꿔 반환한다.
 - 3단계가 실패하면 결제 시도는 요청됨으로 남는다. R7이 그 주문의 새 결제를 막으므로 이중 결제는 생기지 않는다. 슬라이스 3에서 PG에 다시 조회해 푼다.
 - 주문에는 결제 시도 목록이 쌓인다.
 

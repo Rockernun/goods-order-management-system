@@ -4,6 +4,7 @@ import com.rockernun.goodsorder.adapter.persistence.PersistenceAdapterTest;
 import com.rockernun.goodsorder.adapter.persistence.order.OrderJpaRepository;
 import com.rockernun.goodsorder.application.order.port.provided.OrderPlaced;
 import com.rockernun.goodsorder.application.order.port.provided.PlaceOrder;
+import com.rockernun.goodsorder.application.outbound.port.provided.RequestOutbound;
 import com.rockernun.goodsorder.application.payment.port.provided.PaymentRequested;
 import com.rockernun.goodsorder.application.payment.port.provided.PgApprovalStatus;
 import com.rockernun.goodsorder.application.payment.port.provided.RequestPayment;
@@ -52,10 +53,19 @@ class PaymentConcurrencyTest extends PersistenceAdapterTest {
 
     @MockitoBean Clock clock;
     @MockitoSpyBean ApprovePayment approvePayment;
+    /**
+     * 작업 7에서 결제 반영 커밋 뒤 RequestOutbound.request가 불려 주문 상태가 OUTBOUND_REQUESTED로
+     * 바뀐다. 동시 결제 10건에서도 출고 요청은 **한 번**이어야 한다 — 아래 verify(times(1))로 짚는다.
+     * 반환값은 PAID로 고정해 DB의 "주문 PAID" 단언을 그대로 통과시킨다 — 결제 유스케이스의 동시성
+     * 사실(승인 1번, 결제 시도 1개)만 이 테스트의 관심.
+     */
+    @MockitoBean RequestOutbound requestOutbound;
 
     @BeforeEach
     void defaultClockAfterSaleStart() {
         org.mockito.BDDMockito.given(clock.instant()).willReturn(AFTER_SALE_START);
+        org.mockito.BDDMockito.given(requestOutbound.request(anyLong()))
+                .willReturn(OrderStatus.PAID);
     }
 
     @AfterEach
@@ -130,6 +140,9 @@ class PaymentConcurrencyTest extends PersistenceAdapterTest {
 
         // PG 승인은 한 번만
         verify(approvePayment, times(1)).approve(anyLong(), anyLong(), eq(PgApprovalStatus.APPROVED));
+
+        // R12: 같은 주문의 동시 결제 10건에도 출고 요청은 한 번만 (ADR-0016).
+        verify(requestOutbound, times(1)).request(eq(orderId));
 
         tx.execute(s -> {
             Long attemptCount = ((Number) em.createNativeQuery(
