@@ -34,4 +34,15 @@ class BuyerPurchaseStoreJpaAdapter implements BuyerPurchaseStore {
     public int reservePendingQuantity(Long limitedSaleId, BuyerId buyerId, int quantity, int purchaseLimit) {
         return jpa.reservePendingQuantity(limitedSaleId, buyerId, quantity, purchaseLimit);
     }
+
+    /**
+     * 결제 반영 트랜잭션 안에서 호출된다. (sale_id, buyer_id)로 bp를 찾아 confirmPayment(bpId, qty)
+     * 조건부 UPDATE를 돌린다.
+     */
+    @Override
+    public int confirmPayment(Long limitedSaleId, BuyerId buyerId, int quantity) {
+        return jpa.findByLimitedSaleIdAndBuyerId(limitedSaleId, buyerId)
+                .map(bp -> jpa.confirmPayment(bp.getId(), quantity))
+                .orElse(0);
+    }
 }

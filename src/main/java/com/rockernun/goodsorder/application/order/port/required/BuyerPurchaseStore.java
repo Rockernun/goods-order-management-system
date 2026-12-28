@@ -24,4 +24,10 @@ public interface BuyerPurchaseStore {
      * 주문 트랜잭션 안에서 호출한다 — ensureExists가 먼저 돌아 행이 이미 있다.
      */
     int reservePendingQuantity(Long limitedSaleId, BuyerId buyerId, int quantity, int purchaseLimit);
+
+    /**
+     * R8: 결제 반영에서 pending → confirmed로 옮긴다.
+     * 바뀐 행 수를 반환한다. 0이면 확보가 부족(비정상, 결제 반영에서 선조건이 어긋남).
+     */
+    int confirmPayment(Long limitedSaleId, BuyerId buyerId, int quantity);
 }

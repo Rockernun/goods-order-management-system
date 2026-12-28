@@ -24,4 +24,9 @@ class LimitedSaleStoreJpaAdapter implements LimitedSaleStore {
     public int reservePendingQuantity(Long saleId, int quantity) {
         return jpa.reservePendingQuantity(saleId, quantity);
     }
+
+    @Override
+    public int confirmPayment(Long saleId, int quantity) {
+        return jpa.confirmPayment(saleId, quantity);
+    }
 }

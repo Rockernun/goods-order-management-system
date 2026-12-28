@@ -53,4 +53,14 @@ class ArchitectureTest {
                 .resideInAPackage("com.rockernun.goodsorder.adapter..")
                 .check(PRODUCTION_CLASSES);
     }
+
+    @Test
+    @DisplayName("ADR-0007 application은 jakarta.persistence를 모른다 — flush·em은 포트 뒤에 둔다")
+    void applicationMustNotDependOnJakartaPersistence() {
+        noClasses()
+                .that().resideInAPackage("com.rockernun.goodsorder.application..")
+                .should().dependOnClassesThat()
+                .resideInAPackage("jakarta.persistence..")
+                .check(PRODUCTION_CLASSES);
+    }
 }
