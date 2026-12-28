@@ -1,6 +1,6 @@
 # Plan 01. 첫 슬라이스: 주문, 결제, 출고 요청
 
-`docs/plan/01-first-slice.md` · 상태: 초안 · 시작: 2026-12-17 · 고침: 2026-12-17 (AI가 고른 곳 1과 4 승인), 2026-12-18 (작업 3과 작업 5의 검증할 내용에 ArchUnit `.allowEmptyShould(true)` 벗기기 문장 추가, 작업 2에서), 2026-12-18 (작업 3·4의 만드는 것에 ADR-0018 반영), 2026-12-18 (작업 4에 `orders` 테이블 이름 메모), 2026-12-18 (작업 4에 수량 컬럼 `updatable="false"` 메모), 2026-12-19 (작업 4에 도메인 reserve·confirmPayment 제거와 값 객체 `<embeddable>` 결정), 2026-12-19 (작업 4의 검증할 내용에 R2 데드락·R8·R14·왕복 추가, R2 "행 없던 구매자"와 "동시"는 작업 5로), 2026-12-24 (작업 5의 만드는 것과 관련에 ADR-0019·0020·0021 반영), 2026-12-24 (PR #6 리뷰 반영 — UPSERT 하나를 ADR-0021의 두 트랜잭션 분리로, V4 ascii_bin, Jackson 수량 파싱, 품절 동시·Sale 실패 주입 테스트), 2026-12-27 (작업 6의 만드는 것과 검증할 내용에 ADR-0006·0014 개정·0015·0020·0021 반영 + 트랜잭션 가드 두 자리)
+`docs/plan/01-first-slice.md` · 상태: 초안 · 시작: 2026-12-17 · 고침: 2026-12-17 (AI가 고른 곳 1과 4 승인), 2026-12-18 (작업 3과 작업 5의 검증할 내용에 ArchUnit `.allowEmptyShould(true)` 벗기기 문장 추가, 작업 2에서), 2026-12-18 (작업 3·4의 만드는 것에 ADR-0018 반영), 2026-12-18 (작업 4에 `orders` 테이블 이름 메모), 2026-12-18 (작업 4에 수량 컬럼 `updatable="false"` 메모), 2026-12-19 (작업 4에 도메인 reserve·confirmPayment 제거와 값 객체 `<embeddable>` 결정), 2026-12-19 (작업 4의 검증할 내용에 R2 데드락·R8·R14·왕복 추가, R2 "행 없던 구매자"와 "동시"는 작업 5로), 2026-12-24 (작업 5의 만드는 것과 관련에 ADR-0019·0020·0021 반영), 2026-12-24 (PR #6 리뷰 반영 — UPSERT 하나를 ADR-0021의 두 트랜잭션 분리로, V4 ascii_bin, Jackson 수량 파싱, 품절 동시·Sale 실패 주입 테스트), 2026-12-27 (작업 6의 만드는 것과 검증할 내용에 ADR-0006·0014 개정·0015·0020·0021 반영 + 트랜잭션 가드 두 자리), 2026-12-28 (PR #7 2차 리뷰 반영 — 작업 6 메모의 UPDATE·INSERT를 UPDATE로, 바디 입력 거부를 AC-2.9에서 ADR-0006·AI가 고른 곳 13로 재귀속)
 
 ## 이 문서를 읽는 법
 
@@ -85,9 +85,9 @@
   - AC-2.11: 결제 반영의 변경 하나가 실패하는 테스트용 어댑터(`@MockitoSpyBean LimitedSaleStore.confirmPayment`에 `doThrow`)를 끼운다. 결제 시도는 REQUESTED, 주문은 PENDING_PAYMENT, 한정 판매·구매 현황 수량은 그대로다(받아들인 한계 2).
   - AC-4.4: 다른 구매자의 주문과 없는 주문에 결제를 요청하면 응답의 상태 코드, 오류 코드, 메시지, 본문 구조가 같다 — `OrderNotFoundException` 하나로 매핑해 자동 보장.
   - 트랜잭션 가드 둘: (1) 바깥 트랜잭션 안에서 `request` 호출 → `IllegalTransactionStateException`. (2) PG 포트 호출 중 `TransactionSynchronizationManager.isActualTransactionActive() == false` — `@MockitoSpyBean ApprovePayment`에 `doAnswer`.
-  - SQL 순서 짚기: `saleStore.confirmPayment` 호출 순간 별도 커넥션의 `SELECT ... FOR UPDATE NOWAIT`가 MySQL 3572로 실패 — orders 행이 이미 X lock. `orderStore.flush()`가 Order·PaymentAttempt UPDATE·INSERT를 먼저 보낸 자리를 짚는다.
+  - SQL 순서 짚기: `saleStore.confirmPayment` 호출 순간 별도 커넥션의 `SELECT ... FOR UPDATE NOWAIT`가 MySQL 3572로 실패 — orders 행이 이미 X lock. `orderStore.flush()`가 Order·PaymentAttempt UPDATE를 먼저 보낸 자리를 짚는다.
   - AC-1.1·AC-1.10 결제 API: X-Buyer-Id 헤더 없음/공백/형식 불량은 각각 400 BUYER_ID_REQUIRED 또는 INVALID_BUYER_ID(Spec 01 L45가 결제하기도 포함).
-  - AC-2.9 보강: 바디가 `{}`이거나 `pgApprovalStatus`가 null이면 400 + 결제 시도 0건. `PaymentRequest`의 compact constructor가 null을 거부.
+  - 바디 입력 거부(ADR-0006·Spec 01 AI가 고른 곳 13): 바디가 `{}`이거나 `pgApprovalStatus`가 null이면 400 + 결제 시도 0건. `PaymentRequest`의 compact constructor가 null을 거부. 오류 코드 없이 400(이 입력은 PG 스텁 전용).
   - ArchUnit 규칙 하나 추가: application은 `jakarta.persistence`를 모른다.
 - 관련: Spec 01 목표 2, R5, R6 ~ R9, R11, R13 ~ R15, R17, ADR-0006, ADR-0014(개정, 결제 반영 순서 명시), ADR-0015, ADR-0019, ADR-0020, ADR-0021
 

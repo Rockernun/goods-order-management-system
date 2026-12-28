@@ -1,6 +1,6 @@
 # ADR-0014. 주문 받기와 결제 반영은 애그리거트 여럿을 한 DB 트랜잭션에서 바꾼다
 
-`docs/adr/0014-multi-aggregate-transaction.md` · 상태: 채택 · 2026-12-17 · 근거: 결정 14, Domain 01의 R16과 R17 · 고침: 2026-12-27 (결제 반영 트랜잭션 안의 순서를 적음 — 작업 6 ApplyPaymentTransaction과 맞춤), 2026-12-28 (save(managed)가 SQL을 안 보내는 자리를 orderStore.flush()로 짚는다는 사실을 결정과 결과 절에 명시)
+`docs/adr/0014-multi-aggregate-transaction.md` · 상태: 채택 · 2026-12-17 · 근거: 결정 14, Domain 01의 R16과 R17 · 고침: 2026-12-27 (결제 반영 트랜잭션 안의 순서를 적음 — 작업 6 ApplyPaymentTransaction과 맞춤), 2026-12-28 (save(managed)가 SQL을 안 보내는 자리를 orderStore.flush()로 짚는다는 사실을 결정 절에 명시; 3단계는 UPDATE만)
 
 ## 맥락
 
@@ -13,7 +13,7 @@
 
 - 두 유스케이스는 각각 DB 트랜잭션 하나로 묶는다. 하나라도 실패하면 모두 되돌린다. 결제 반영은 ADR-0015의 3단계에 들어간다(1단계는 결제 시도 선커밋의 짧은 트랜잭션, 2단계는 PG 호출로 트랜잭션 밖).
 - 주문 받기 트랜잭션 안의 순서는 구매 현황 → 주문 저장 → 판매 할당량이다. 판매 할당량의 UPDATE를 마지막에 둬서 가장 붐비는 행의 잠금을 가장 짧게 쥔다(ADR-0003).
-- 결제 반영 트랜잭션 안의 순서도 같다 — 구매 현황 → 주문·시도(`orderStore.flush()`로 UPDATE·INSERT를 지금 보냄) → 한정 판매. `save(managed entity)`는 SQL을 안 보내므로(Hibernate dirty check가 커밋 시점에 flush) 이 자리에 `flush()`를 명시 호출해 "주문·시도 UPDATE가 한정 판매 UPDATE보다 **먼저** 나간다"를 짚는다. 같은 자리의 pending과 confirmed 수량이 오가므로 가장 붐비는 한정 판매 행의 잠금을 마지막에 짧게 쥐는 결이 그대로 적용된다.
+- 결제 반영 트랜잭션 안의 순서도 같다 — 구매 현황 → 주문·시도(`orderStore.flush()`로 UPDATE를 지금 보냄) → 한정 판매. 3단계는 **UPDATE만**(결제 시도의 상태 변경, 주문 상태 변경) 돈다 — 1단계에서 이미 INSERT된 결제 시도를 다시 INSERT하지 않는다. `save(managed entity)`는 SQL을 안 보내므로(Hibernate dirty check가 autoflush 트리거에서만 flush하고, 그 트리거가 건드리는 테이블에 밀린 변경이 있어야 돈다) 이 자리에 `flush()`를 명시 호출해 "주문·시도 UPDATE가 한정 판매 UPDATE보다 **먼저** 나간다"를 짚는다. 같은 자리의 pending과 confirmed 수량이 오가므로 가장 붐비는 한정 판매 행의 잠금을 마지막에 짧게 쥐는 결이 그대로 적용된다.
 
 ## 결과
 
