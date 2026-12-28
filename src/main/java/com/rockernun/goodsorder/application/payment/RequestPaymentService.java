@@ -1,5 +1,6 @@
 package com.rockernun.goodsorder.application.payment;
 
+import com.rockernun.goodsorder.application.outbound.port.provided.RequestOutbound;
 import com.rockernun.goodsorder.application.payment.port.provided.PaymentRequested;
 import com.rockernun.goodsorder.application.payment.port.provided.PgApprovalStatus;
 import com.rockernun.goodsorder.application.payment.port.provided.RequestPayment;
@@ -40,14 +41,17 @@ public class RequestPaymentService implements RequestPayment {
     private final RequestPaymentTransaction requestPaymentTransaction;
     private final ApprovePayment approvePayment;
     private final ApplyPaymentTransaction applyPaymentTransaction;
+    private final RequestOutbound requestOutbound;
 
     public RequestPaymentService(
             RequestPaymentTransaction requestPaymentTransaction,
             ApprovePayment approvePayment,
-            ApplyPaymentTransaction applyPaymentTransaction) {
+            ApplyPaymentTransaction applyPaymentTransaction,
+            RequestOutbound requestOutbound) {
         this.requestPaymentTransaction = requestPaymentTransaction;
         this.approvePayment = approvePayment;
         this.applyPaymentTransaction = applyPaymentTransaction;
+        this.requestOutbound = requestOutbound;
     }
 
     @Override
@@ -70,6 +74,13 @@ public class RequestPaymentService implements RequestPayment {
             log.error("결제 반영 실패: orderId={} paymentAttemptId={} pgTransactionId={}",
                     orderId, attempt.paymentAttemptId(), result.pgTransactionId(), e);
             throw e;
+        }
+
+        // 결제 반영이 PAID로 끝나면 출고 요청까지 흘려 보낸다(ADR-0016). 호출은 결제 반영 try 밖에서
+        // 한다 — 안에 두면 출고 쪽 예외가 "결제 반영 실패" 로그로 잘못 찍힌다. RequestOutboundService
+        // 자체가 WMS·mark 실패를 로그로 바꿔 삼키므로 여기까지 올라오는 예외는 기본 흐름에 없다.
+        if (finalStatus == OrderStatus.PAID) {
+            finalStatus = requestOutbound.request(orderId);
         }
 
         return new PaymentRequested(attempt.paymentAttemptId(), result.status(), finalStatus);

@@ -2,8 +2,10 @@ package com.rockernun.goodsorder.adapter.web.payment;
 
 import com.jayway.jsonpath.JsonPath;
 import com.rockernun.goodsorder.adapter.persistence.PersistenceAdapterTest;
+import com.rockernun.goodsorder.application.outbound.port.provided.RequestOutbound;
 import com.rockernun.goodsorder.application.payment.port.provided.PgApprovalStatus;
 import com.rockernun.goodsorder.application.payment.port.required.ApprovePayment;
+import com.rockernun.goodsorder.domain.order.OrderStatus;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,6 +13,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
+import org.mockito.BDDMockito;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -43,10 +48,18 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
 
     @MockitoBean Clock clock;
     @MockitoSpyBean ApprovePayment approvePayment;
+    /**
+     * 작업 7에서 결제 반영 커밋 뒤 RequestOutbound.request가 불려 주문 상태가 OUTBOUND_REQUESTED로
+     * 바뀐다. 이 테스트들의 단언은 "결제 반영까지의 상태(PAID/PENDING_PAYMENT)"만 짚으므로, 출고
+     * 유스케이스를 Mock으로 끊고 결제 유스케이스까지만 집중한다.
+     */
+    @MockitoBean RequestOutbound requestOutbound;
 
     @BeforeEach
     void defaultClockAfterSaleStart() {
-        org.mockito.BDDMockito.given(clock.instant()).willReturn(AFTER_SALE_START);
+        BDDMockito.given(clock.instant()).willReturn(AFTER_SALE_START);
+        BDDMockito.given(requestOutbound.request(ArgumentMatchers.anyLong()))
+                .willReturn(OrderStatus.PAID);
     }
 
     @AfterEach
@@ -181,6 +194,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                 em.createNativeQuery("UPDATE orders SET status = 'PAID' WHERE id = :id")
                         .setParameter("id", orderId)
                         .executeUpdate();
+
                 return null;
             });
 
@@ -216,6 +230,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                                 "SELECT status FROM orders WHERE id = :id")
                         .setParameter("id", orderId)
                         .getSingleResult();
+
                 assertThat(orderStatus).isEqualTo("PAID");
 
                 // 결제 시도: APPROVED, pgTransactionId NOT NULL, payment_amount = 30_000 × 1 = 30_000 (AC-2.4).
@@ -223,6 +238,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                                 "SELECT status, pg_transaction_id, payment_amount FROM payment_attempt WHERE order_id = :id")
                         .setParameter("id", orderId)
                         .getSingleResult();
+
                 assertThat((String) paRow[0]).isEqualTo("APPROVED");
                 assertThat((String) paRow[1]).isNotBlank().startsWith("PG-");
                 assertThat(((Number) paRow[2]).longValue()).isEqualTo(30_000L);
@@ -231,6 +247,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                 Object[] saleRow = (Object[]) em.createNativeQuery(
                                 "SELECT pending_quantity, confirmed_quantity FROM limited_sale WHERE id = 1")
                         .getSingleResult();
+
                 assertThat(((Number) saleRow[0]).intValue()).as("Sale.pending 0").isZero();
                 assertThat(((Number) saleRow[1]).intValue()).as("Sale.confirmed 1").isEqualTo(1);
 
@@ -238,6 +255,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                 Object[] bpRow = (Object[]) em.createNativeQuery(
                                 "SELECT pending_quantity, confirmed_quantity FROM buyer_purchase WHERE buyer_id = 'buyer-approve'")
                         .getSingleResult();
+
                 assertThat(((Number) bpRow[0]).intValue()).as("BP.pending 0").isZero();
                 assertThat(((Number) bpRow[1]).intValue()).as("BP.confirmed 1").isEqualTo(1);
 
@@ -278,6 +296,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                                 "SELECT COUNT(*) FROM payment_attempt WHERE order_id = :id AND status = 'DECLINED'")
                         .setParameter("id", orderId)
                         .getSingleResult()).longValue();
+
                 assertThat(declinedCount).as("거절된 결제 시도 유지").isEqualTo(1L);
 
                 // AC-2.12 (R13): 다시 결제하면 새 시도. 승인된 시도가 1개.
@@ -285,6 +304,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                                 "SELECT COUNT(*) FROM payment_attempt WHERE order_id = :id AND status = 'APPROVED'")
                         .setParameter("id", orderId)
                         .getSingleResult()).longValue();
+
                 assertThat(approvedCount).as("승인된 결제 시도 1건").isEqualTo(1L);
 
                 // 총 2개(이전 시도를 다시 쓰지 않았다).
@@ -292,6 +312,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                                 "SELECT COUNT(*) FROM payment_attempt WHERE order_id = :id")
                         .setParameter("id", orderId)
                         .getSingleResult()).longValue();
+
                 assertThat(totalCount).as("결제 시도 총 2개").isEqualTo(2L);
 
                 // AC-2.5: 주문은 PAID.
@@ -299,12 +320,14 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                                 "SELECT status FROM orders WHERE id = :id")
                         .setParameter("id", orderId)
                         .getSingleResult();
+
                 assertThat(orderStatus).isEqualTo("PAID");
 
                 // AC-2.6: pending→confirmed 이동 (두 번째 결제가 승인이므로).
                 Object[] saleRow = (Object[]) em.createNativeQuery(
                                 "SELECT pending_quantity, confirmed_quantity FROM limited_sale WHERE id = 1")
                         .getSingleResult();
+
                 assertThat(((Number) saleRow[0]).intValue()).as("Sale.pending 0").isZero();
                 assertThat(((Number) saleRow[1]).intValue()).as("Sale.confirmed 1").isEqualTo(1);
 
@@ -342,6 +365,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                 assertThat(paAmount)
                         .as("바디의 1·999_999_999·-500 어느 값도 아닌, R11 식으로 계산된 30_000")
                         .isEqualTo(30_000L);
+
                 return null;
             });
         }
@@ -362,7 +386,9 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                                 "SELECT COUNT(*) FROM payment_attempt WHERE order_id = :id")
                         .setParameter("id", orderId)
                         .getSingleResult()).longValue();
+
                 assertThat(count).as("결제 시도 0건").isZero();
+
                 return null;
             });
         }
@@ -383,7 +409,9 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                                 "SELECT COUNT(*) FROM payment_attempt WHERE order_id = :id")
                         .setParameter("id", orderId)
                         .getSingleResult()).longValue();
+
                 assertThat(count).as("결제 시도 0건").isZero();
+
                 return null;
             });
         }
@@ -404,10 +432,11 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
                     .andExpect(status().isOk());
 
             ArgumentCaptor<Long> amountCaptor = ArgumentCaptor.forClass(Long.class);
-            org.mockito.Mockito.verify(approvePayment)
-                    .approve(org.mockito.ArgumentMatchers.anyLong(),
+
+            Mockito.verify(approvePayment)
+                    .approve(ArgumentMatchers.anyLong(),
                             amountCaptor.capture(),
-                            org.mockito.ArgumentMatchers.eq(PgApprovalStatus.APPROVED));
+                            ArgumentMatchers.eq(PgApprovalStatus.APPROVED));
 
             // 결제 시도의 payment_amount도 함께 확인한다(AC-2.4: 주문 시점 가격 × 수량).
             long paAmount = ((Number) em.createNativeQuery(
