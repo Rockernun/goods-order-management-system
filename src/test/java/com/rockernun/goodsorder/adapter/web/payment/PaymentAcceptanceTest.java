@@ -347,7 +347,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
         }
 
         @Test
-        @DisplayName("AC-2.9 요청 바디가 {}이면 400, 결제 시도는 0건 (null 암묵 → DECLINED 결제 시도로 가는 실수를 막는다)")
+        @DisplayName("ADR-0006 / Spec 01 AI가 고른 곳 13: 요청 바디가 {}이면 400, 결제 시도는 0건 (PG 스텁 전용 입력의 필수 체크)")
         void emptyBodyIsRejected() throws Exception {
             long orderId = placeOrderAs("buyer-empty-body");
 
@@ -368,7 +368,7 @@ class PaymentAcceptanceTest extends PersistenceAdapterTest {
         }
 
         @Test
-        @DisplayName("AC-2.9 pgApprovalStatus가 null이면 400, 결제 시도는 0건")
+        @DisplayName("ADR-0006 pgApprovalStatus가 null이면 400, 결제 시도는 0건")
         void nullPgApprovalStatusIsRejected() throws Exception {
             long orderId = placeOrderAs("buyer-null-pg");
 

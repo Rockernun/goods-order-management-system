@@ -14,10 +14,10 @@ public interface OrderStore {
     Optional<Order> findById(Long id);
 
     /**
-     * 영속성 컨텍스트의 밀린 변경(UPDATE·INSERT)을 DB로 보낸다.
-     * ADR-0014의 결제 반영 트랜잭션에서 Order·PaymentAttempt의 상태 변경을 "지금" 보내야
-     * 뒤의 LimitedSale UPDATE가 실패할 때 함께 롤백된다. save(managed entity)는 SQL을
-     * 보내지 않으므로 이 자리에 flush()를 쓴다.
+     * 영속성 컨텍스트의 밀린 변경을 지금 DB로 보낸다. save(managed entity)는 SQL을 안 보내므로
+     * 두 자리에서 쓴다 — 결제 반영의 Order·PaymentAttempt UPDATE를 한정 판매 UPDATE보다 먼저
+     * 보낼 때(ADR-0014의 순서), 그리고 1단계에서 결제 시도 ID를 받을 때(ADR-0015의 1단계는
+     * 결제 시도 ID를 바깥에 넘긴다).
      */
     void flush();
 }

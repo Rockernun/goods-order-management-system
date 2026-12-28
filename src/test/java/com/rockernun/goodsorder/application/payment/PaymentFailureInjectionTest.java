@@ -12,7 +12,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -30,6 +33,7 @@ import static org.mockito.Mockito.doThrow;
  * AC-2.11: 결제 반영(R17)의 변경 하나가 실패하면 결제 시도의 승인·주문의 PAID·수량 이동을 모두 되돌린다.
  * 받아들인 한계 2(Spec 01): 1단계가 커밋한 결제 시도는 REQUESTED로 남는다. R7이 그 주문의 새 결제를 막는다.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentFailureInjectionTest extends PersistenceAdapterTest {
 
     private static final Instant AFTER_SALE_START = Instant.parse("2027-01-01T00:00:00Z");
@@ -108,5 +112,35 @@ class PaymentFailureInjectionTest extends PersistenceAdapterTest {
 
             return null;
         });
+    }
+
+    @Test
+    @DisplayName("ADR-0015 3단계 실패 시 로그에 orderId·paymentAttemptId·pgTransactionId가 남는다 (슬라이스 3 PG 재조회의 입력)")
+    void failureLogIncludesIds(CapturedOutput output) {
+        OrderPlaced placed = placeOrder.place(new BuyerId("buyer-log"), 1);
+        Long orderId = placed.orderId();
+
+        doThrow(new RuntimeException("주입된 결제 반영 실패"))
+                .when(saleStore).confirmPayment(anyLong(), anyInt());
+
+        assertThatThrownBy(() -> requestPayment.request(
+                new BuyerId("buyer-log"), orderId, PgApprovalStatus.APPROVED))
+                .isInstanceOf(RuntimeException.class);
+
+        // 1단계가 커밋한 결제 시도의 ID (REQUESTED로 남아 있다).
+        Long paymentAttemptId = ((Number) em.createNativeQuery(
+                        "SELECT id FROM payment_attempt WHERE order_id = :id AND status = 'REQUESTED'")
+                .setParameter("id", orderId)
+                .getSingleResult()).longValue();
+
+        assertThat(output.getAll())
+                .as("로그에 orderId가 실제 값으로 남아야 한다")
+                .contains("orderId=" + orderId);
+        assertThat(output.getAll())
+                .as("로그에 paymentAttemptId가 DB의 실제 ID로 남아야 한다 (null 아님)")
+                .contains("paymentAttemptId=" + paymentAttemptId);
+        assertThat(output.getAll())
+                .as("로그에 PG 거래 ID가 남아 슬라이스 3 재조회의 입력이 된다")
+                .contains("pgTransactionId=PG-");
     }
 }

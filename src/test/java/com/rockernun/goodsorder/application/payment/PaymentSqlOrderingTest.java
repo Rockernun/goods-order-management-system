@@ -68,7 +68,7 @@ class PaymentSqlOrderingTest extends PersistenceAdapterTest {
     }
 
     @Test
-    @DisplayName("ADR-0014 saleStore.confirmPayment 호출 시점에 orders 행이 이미 X lock (orderStore.flush()가 Order·PaymentAttempt UPDATE·INSERT를 먼저 보낸다)")
+    @DisplayName("ADR-0014 saleStore.confirmPayment 호출 시점에 orders 행이 이미 X lock (orderStore.flush()가 Order·PaymentAttempt UPDATE를 먼저 보낸다)")
     void ordersAreLockedWhenSaleConfirmIsCalled() {
         OrderPlaced placed = placeOrder.place(new BuyerId("buyer-sql-order"), 1);
         Long orderId = placed.orderId();

@@ -8,6 +8,8 @@ import com.rockernun.goodsorder.application.payment.port.required.PaymentApprova
 import com.rockernun.goodsorder.domain.order.OrderStatus;
 import com.rockernun.goodsorder.domain.order.PaymentInProgressException;
 import com.rockernun.goodsorder.domain.shared.BuyerId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -24,10 +26,16 @@ import org.springframework.transaction.annotation.Transactional;
  * 최상위 메서드는 {@code @Transactional(NEVER)} — 바깥 트랜잭션에서 호출되면 PG 호출이
  * 트랜잭션 안으로 들어가는 사고(ADR-0015가 막은 자리)가 조용히 돌아오는 경로를 차단한다.
  * 주문 조회·상태 확인은 1단계의 Order.createPaymentAttempt() 안에서 이루어진다 —
- * R6·R7의 "지키는 곳"이 도메인 하나로 모인다.
+ * R6의 "지키는 곳"이 도메인 하나로 모인다(R7은 createPaymentAttempt()의 확인과 주문의 version이
+ * 함께 지킨다 — Domain 01 R7).
+ * 3단계 실패 로그는 이 자리에서 남긴다. ApplyPaymentTransaction 안에서는 Order.applyPaymentApproval()
+ * 이 메모리 상태를 APPROVED로 바꿔 둔 뒤라 "REQUESTED 결제 시도"를 찾아 id를 얻을 수 없다.
+ * 1단계가 돌려준 attempt.paymentAttemptId()는 그 자리에서도 정확한 값으로 남아 있다.
  */
 @Service
 public class RequestPaymentService implements RequestPayment {
+
+    private static final Logger log = LoggerFactory.getLogger(RequestPaymentService.class);
 
     private final RequestPaymentTransaction requestPaymentTransaction;
     private final ApprovePayment approvePayment;
@@ -45,8 +53,6 @@ public class RequestPaymentService implements RequestPayment {
     @Override
     @Transactional(propagation = Propagation.NEVER)
     public PaymentRequested request(BuyerId buyerId, Long orderId, PgApprovalStatus pgApprovalStatus) {
-        // 1단계. ConcurrencyFailureException(version 충돌·1213·1205의 공통 부모)은
-        // orderStore.flush()의 Spring Data 프록시가 변환해 올린다(ADR-0015).
         AttemptCreated attempt;
         try {
             attempt = requestPaymentTransaction.createAttempt(orderId, buyerId);
@@ -54,12 +60,17 @@ public class RequestPaymentService implements RequestPayment {
             throw new PaymentInProgressException();
         }
 
-        // 2단계. 트랜잭션 밖 — 주문 행에 DB 잠금이 없다.
         PaymentApprovalResult result = approvePayment.approve(
                 attempt.paymentAttemptId(), attempt.amount(), pgApprovalStatus);
 
-        // 3단계.
-        OrderStatus finalStatus = applyPaymentTransaction.apply(orderId, result);
+        OrderStatus finalStatus;
+        try {
+            finalStatus = applyPaymentTransaction.apply(orderId, result);
+        } catch (RuntimeException e) {
+            log.error("결제 반영 실패: orderId={} paymentAttemptId={} pgTransactionId={}",
+                    orderId, attempt.paymentAttemptId(), result.pgTransactionId(), e);
+            throw e;
+        }
 
         return new PaymentRequested(attempt.paymentAttemptId(), result.status(), finalStatus);
     }
